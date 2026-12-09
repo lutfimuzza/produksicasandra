@@ -7,19 +7,35 @@ import { convertMaterialQty, loadConversionGraph } from "../lib/units";
 
 const router = Router();
 
-/** Generate MSKU unik 9 digit (contoh: 111666345 -> 111666346 ...) atau berurutan. */
-async function nextMsku(tx: Tx): Promise<string> {
-  const last = await tx.masterRecipe.findFirst({ orderBy: { msku: "desc" } });
-  const base = last && /^\d+$/.test(last.msku) ? Number(last.msku) : 111666344;
-  return String(base + 1);
+async function isRecipeCodeUsed(tx: Tx, code: string): Promise<boolean> {
+  const [master, recipe, erpMatches] = await Promise.all([
+    tx.masterRecipe.findUnique({ where: { msku: code }, select: { id: true } }),
+    tx.productRecipe.findUnique({ where: { sku: code }, select: { id: true } }),
+    tx.$queryRaw<{ used: number | bigint }[]>`
+      SELECT
+        EXISTS (SELECT 1 FROM erp.barang WHERE msku = ${code} OR sku = ${code})
+        OR EXISTS (SELECT 1 FROM erp.data_barang_produksi WHERE msku = ${code} OR sku = ${code})
+        OR EXISTS (SELECT 1 FROM erp.data_barang_keseluruhan WHERE msku = ${code} OR sku = ${code})
+        AS used
+    `,
+  ]);
+  return Boolean(master || recipe || Number(erpMatches[0]?.used));
 }
 
-/** Generate SKU unik turunan yang berbeda dari MSKU (contoh: MSKU 111666345 -> SKU 111666346, dst). */
+/** Generate kode unik yang belum digunakan di aplikasi maupun ERP. */
+async function nextMsku(tx: Tx): Promise<string> {
+  const last = await tx.masterRecipe.findFirst({ orderBy: { msku: "desc" } });
+  let candidate = String((last && /^\d+$/.test(last.msku) ? Number(last.msku) : 111666344) + 1);
+  while (await isRecipeCodeUsed(tx, candidate)) {
+    candidate = String(Number(candidate) + 1);
+  }
+  return candidate;
+}
+
+/** Generate SKU unik turunan yang belum digunakan di aplikasi maupun ERP. */
 async function nextSku(tx: Tx, msku: string): Promise<string> {
-  const existingSkus = new Set((await tx.productRecipe.findMany({ select: { sku: true } })).map((r) => r.sku));
-  const existingMskus = new Set((await tx.masterRecipe.findMany({ select: { msku: true } })).map((r) => r.msku));
   let candidate = /^\d+$/.test(msku) ? Number(msku) + 1 : 200000001;
-  while (existingSkus.has(String(candidate)) || existingMskus.has(String(candidate))) {
+  while (await isRecipeCodeUsed(tx, String(candidate))) {
     candidate++;
   }
   return String(candidate);
