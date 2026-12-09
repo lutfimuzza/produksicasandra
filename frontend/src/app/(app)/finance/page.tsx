@@ -95,7 +95,6 @@ export default function FinancePage() {
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
                   <th className="pb-2.5 pr-3 font-medium">Plant</th>
-                  <th className="pb-2.5 pr-3 font-medium text-right">Aset Bahan</th>
                   <th className="pb-2.5 pr-3 font-medium text-right">Bahan Rusak</th>
                   <th className="pb-2.5 pr-3 font-medium text-right">Beli Approved</th>
                   <th className="pb-2.5 pr-3 font-medium text-right">Beli Pending</th>
@@ -107,7 +106,6 @@ export default function FinancePage() {
                 {perPlant.map((p) => (
                   <tr key={p.plantId} className="hover:bg-muted/40">
                     <td className="py-2.5 pr-3 font-medium">{p.plantCode} — {p.plantName}</td>
-                    <td className="py-2.5 pr-3 text-right">{formatRp(p.materialAsset)}</td>
                     <td className="py-2.5 pr-3 text-right text-destructive">{formatRp(p.materialLoss)}</td>
                     <td className="py-2.5 pr-3 text-right">{formatRp(p.purchaseApproved)}</td>
                     <td className="py-2.5 pr-3 text-right text-amber-600">{formatRp(p.purchasePending)}</td>

@@ -291,7 +291,7 @@ export default function ProductRecipesPage() {
           <div className="space-y-2.5">
             <div>
               <Label>Cari & Tambah Bahan Baku ke BOM (Kode atau Nama Bahan)</Label>
-              <MaterialSearchPicker materials={materials} onSelect={addBomItem} showPlant />
+              <MaterialSearchPicker materials={materials} onSelect={addBomItem} />
             </div>
 
             {form.items.length === 0 ? (
@@ -310,7 +310,6 @@ export default function ProductRecipesPage() {
                     <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/50">
                       <div className="min-w-0">
                         <span className="font-mono text-xs font-semibold text-primary mr-2">{mat?.code}</span>
-                        {mat?.plant && <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted mr-2">{mat.plant.code}</span>}
                         <span className="text-sm font-medium">{mat?.name}</span>
                       </div>
                       <Button

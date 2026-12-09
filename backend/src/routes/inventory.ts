@@ -29,12 +29,10 @@ const materialSchema = z.object({
   price: z.coerce.number().min(0).default(0),
   notes: optStr,
   isActive: z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean().default(true)),
-  plantId: z.coerce.number().int().optional(),
   conversions: z.array(convItemSchema).optional(),
 });
 const materialInclude = {
   unit: true,
-  plant: { select: { id: true, code: true, name: true } },
   conversions: { include: { unit: true } },
 } as const;
 const withValue = (m: any) => ({ ...m, totalValue: round2(D(m.stock).mul(m.price)).toString() });
@@ -43,10 +41,10 @@ router.get(
   "/materials",
   asyncHandler(async (req, res) => {
     const { search, active } = req.query as Record<string, string>;
-    const where: Prisma.MaterialWhereInput = { plantId: { in: readPlantIds(req) } };
+    const where: Prisma.MaterialWhereInput = {};
     if (active === "true") where.isActive = true;
     if (search) where.OR = [{ name: { contains: search } }, { code: { contains: search } }];
-    const rows = await prisma.material.findMany({ where, include: materialInclude, orderBy: [{ plantId: "asc" }, { name: "asc" }] });
+    const rows = await prisma.material.findMany({ where, include: materialInclude, orderBy: { name: "asc" } });
     res.json({ data: rows.map(withValue) });
   })
 );
@@ -58,7 +56,6 @@ router.post(
   validate({ body: materialSchema }),
   asyncHandler(async (req, res) => {
     const b = req.body;
-    const plantId = writePlantId(req, b.plantId);
     const f = fileOf(req, "photo");
     const photo = f ? await saveImage(f, "materials") : null;
     const row = await withRetry(() =>
@@ -71,7 +68,7 @@ router.post(
         const convs = (b.conversions ?? []).filter((c: any) => c.unitId !== b.unitId);
         return tx.material.create({
           data: {
-            code, plantId, name: b.name, unitId: b.unitId, price: b.price, notes: b.notes, isActive: b.isActive, photo,
+            code, name: b.name, unitId: b.unitId, price: b.price, notes: b.notes, isActive: b.isActive, photo,
             ...(convs.length ? { conversions: { create: convs } } : {}),
           },
           include: materialInclude,
@@ -97,7 +94,6 @@ router.put(
       await lockMaterials(tx, [id]);
       const old = await tx.material.findUnique({ where: { id } });
       if (!old) throw new HttpError(404, "Bahan baku tidak ditemukan");
-      assertPlantAccess(req, old.plantId);
       if (D(old.stock).gt(0) && ((b.unitId && b.unitId !== old.unitId) || (b.price != null && !D(b.price).eq(old.price))))
         throw new HttpError(409, "Satuan utama & harga tidak dapat diubah saat stok > 0 (harga dihitung otomatis dari pembelian ter-approve)");
       const targetUnitId = b.unitId ?? old.unitId;
@@ -129,7 +125,6 @@ router.delete(
     const id = Number(req.params.id);
     const old = await prisma.material.findUnique({ where: { id } });
     if (!old) throw new HttpError(404, "Bahan baku tidak ditemukan");
-    assertPlantAccess(req, old.plantId);
     await prisma.material.delete({ where: { id } });
     await removeImage(old.photo);
     res.locals.audit = { entity: "material", entityId: id, summary: `Menghapus bahan baku ${old.code}` };
@@ -157,6 +152,7 @@ router.post(
   validate({
     body: z.object({
       materialId: z.coerce.number().int().positive(),
+      plantId: z.coerce.number().int().positive().optional(),
       qty: z.coerce.number().positive(),
       unitId: z.coerce.number().int().positive().optional(),
       reason: z.string().trim().min(3, "alasan wajib diisi").max(255),
@@ -164,19 +160,19 @@ router.post(
   }),
   asyncHandler(async (req, res) => {
     const { materialId, qty, unitId, reason } = req.body;
+    const plantId = writePlantId(req, req.body.plantId);
     const loss = await prisma.$transaction(async (tx) => {
       await lockMaterials(tx, [materialId]);
       const m = await tx.material.findUnique({ where: { id: materialId } });
       if (!m) throw new HttpError(404, "Bahan baku tidak ditemukan");
-      assertPlantAccess(req, m.plantId);
       const qtyBase = round4(unitId ? await convertMaterialQty(tx, m, qty, unitId) : D(qty));
       if (D(m.stock).lt(qtyBase)) throw new HttpError(422, `Stok ${m.name} tidak cukup (${m.stock}) untuk dicatat rusak ${qtyBase}`);
       await tx.material.update({ where: { id: m.id }, data: { stock: { decrement: qtyBase } } });
       return tx.materialLoss.create({
-        data: { plantId: m.plantId, materialId: m.id, type: "RUSAK", qty: qtyBase, value: round2(qtyBase.mul(m.price)), reason, createdByName: req.user!.name },
+        data: { plantId, materialId: m.id, type: "RUSAK", qty: qtyBase, value: round2(qtyBase.mul(m.price)), reason, createdByName: req.user!.name },
       });
     });
-    res.locals.audit = { entity: "material-loss", entityId: loss.id, summary: `Mencatat bahan rusak materialId=${materialId} qty=${loss.qty} (Rp ${loss.value})` };
+    res.locals.audit = { entity: "material-loss", entityId: loss.id, summary: `Mencatat bahan rusak materialId=${materialId} plantId=${plantId} qty=${loss.qty} (Rp ${loss.value})` };
     res.status(201).json({ data: loss });
   })
 );
@@ -221,7 +217,7 @@ async function resolvePayment(tx: Tx, b: { paymentMethod?: string; paymentMethod
   return { paymentMethod: pm.name, paymentMethodId: pm.id, bankId: null as number | null };
 }
 
-async function buildItems(tx: Tx, plantId: number, items: z.infer<typeof itemSchema>[]) {
+async function buildItems(tx: Tx, _plantId: number, items: z.infer<typeof itemSchema>[]) {
   const mats = await tx.material.findMany({ where: { id: { in: items.map((i) => i.materialId) } } });
   const graph = await loadConversionGraph(tx);
   let total = D(0);
@@ -229,7 +225,6 @@ async function buildItems(tx: Tx, plantId: number, items: z.infer<typeof itemSch
   for (const it of items) {
     const m = mats.find((x) => x.id === it.materialId);
     if (!m) throw new HttpError(400, `Bahan baku id ${it.materialId} tidak ditemukan`);
-    if (m.plantId !== plantId) throw new HttpError(400, `Bahan ${m.name} bukan milik plant ini`);
     const qtyBase = round4(await convertMaterialQty(tx, m, it.qty, it.unitId, graph));
     const subtotal = round2(D(it.qty).mul(it.price));
     total = total.add(subtotal);

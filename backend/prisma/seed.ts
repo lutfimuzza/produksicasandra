@@ -188,21 +188,21 @@ async function main() {
   const sizeM = await prisma.size.findUniqueOrThrow({ where: { name: "M" } });
   const sizeXL = await prisma.size.findUniqueOrThrow({ where: { name: "XL" } });
 
-  // 8. Materials (Plant 1 & Plant 2)
+  // 8. Materials (Global lintas semua plant)
   const matToyobo = await prisma.material.create({
-    data: { code: "BHN-0001", plantId: p1.id, name: "Kain Katun Toyobo Hijau", unitId: uMeter.id, price: 38000, stock: 120, notes: "Stok awal gudang utama" },
+    data: { code: "BHN-0001", name: "Kain Katun Toyobo Hijau", unitId: uMeter.id, price: 38000, stock: 120, notes: "Stok awal gudang utama" },
   });
   const matLinen = await prisma.material.create({
-    data: { code: "BHN-0002", plantId: p1.id, name: "Kain Linen Rami Cream", unitId: uYard.id, price: 42000, stock: 95 },
+    data: { code: "BHN-0002", name: "Kain Linen Rami Cream", unitId: uYard.id, price: 42000, stock: 95 },
   });
   const matKancing = await prisma.material.create({
-    data: { code: "BHN-0003", plantId: p1.id, name: "Kancing Mutiara 12mm", unitId: uPcs.id, price: 1200, stock: 600 },
+    data: { code: "BHN-0003", name: "Kancing Mutiara 12mm", unitId: uPcs.id, price: 1200, stock: 600 },
   });
   const matBenang = await prisma.material.create({
-    data: { code: "BHN-0004", plantId: p1.id, name: "Benang Jahit Astra", unitId: uPcs.id, price: 3500, stock: 150 },
+    data: { code: "BHN-0004", name: "Benang Jahit Astra", unitId: uPcs.id, price: 3500, stock: 150 },
   });
   const matToyoboP2 = await prisma.material.create({
-    data: { code: "BHN-0005", plantId: p2.id, name: "Kain Katun Toyobo Hijau (Solo)", unitId: uMeter.id, price: 39000, stock: 80 },
+    data: { code: "BHN-0005", name: "Kain Katun Toyobo Navy", unitId: uMeter.id, price: 39000, stock: 80 },
   });
 
   // 9. Purchases (1 Approved, 1 Menunggu Verifikasi)

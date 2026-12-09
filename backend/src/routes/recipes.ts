@@ -136,7 +136,7 @@ const recipeInclude = {
   master: { include: { category: true, type: true } },
   color: true,
   size: true,
-  items: { include: { material: { include: { unit: true, conversions: { include: { unit: true } }, plant: { select: { id: true, code: true, name: true } } } }, unit: true } },
+  items: { include: { material: { include: { unit: true, conversions: { include: { unit: true } } } }, unit: true } },
 } as const;
 
 async function computeBomHpp(tx: Tx, items: z.infer<typeof bomItemSchema>[]) {

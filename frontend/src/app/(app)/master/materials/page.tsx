@@ -30,15 +30,14 @@ export default function MaterialsPage() {
     unitId: "",
     price: "0",
     notes: "",
-    plantId: "",
     conversions: [] as ConvRow[],
   });
-  const [lossForm, setLossForm] = useState({ qty: "", unitId: "", reason: "" });
+  const [lossForm, setLossForm] = useState({ plantId: "", qty: "", unitId: "", reason: "" });
 
   const load = async () => {
     if (!token) return;
     const [m, u] = await Promise.all([
-      apiFetch(`/api/materials?search=${encodeURIComponent(search)}`, { token, plantId: activePlantId }),
+      apiFetch(`/api/materials?search=${encodeURIComponent(search)}`, { token }),
       apiFetch("/api/units?active=true", { token }),
     ]);
     setRows(m.data || []);
@@ -47,7 +46,7 @@ export default function MaterialsPage() {
 
   useEffect(() => {
     load().catch((e) => toast.error(e.message));
-  }, [token, activePlantId, search]);
+  }, [token, search]);
 
   const openCreate = () => {
     setEditing(null);
@@ -58,7 +57,6 @@ export default function MaterialsPage() {
       unitId: units[0]?.id ? String(units[0].id) : "",
       price: "0",
       notes: "",
-      plantId: activePlantId !== "all" ? activePlantId : String(plants[0]?.id ?? ""),
       conversions: [],
     });
     setOpen(true);
@@ -73,7 +71,6 @@ export default function MaterialsPage() {
       unitId: String(r.unitId),
       price: String(r.price),
       notes: r.notes || "",
-      plantId: String(r.plantId),
       conversions: (r.conversions || []).map((c: any) => ({
         unitId: String(c.unitId),
         factorToBase: String(c.factorToBase),
@@ -103,7 +100,6 @@ export default function MaterialsPage() {
           unitId: Number(form.unitId),
           price: Number(form.price),
           notes: form.notes,
-          plantId: Number(form.plantId),
           conversions: form.conversions
             .filter((c) => c.unitId && Number(c.factorToBase) > 0 && c.unitId !== form.unitId)
             .map((c) => ({ unitId: Number(c.unitId), factorToBase: Number(c.factorToBase), roundToInt: c.roundToInt })),
@@ -114,7 +110,7 @@ export default function MaterialsPage() {
         await apiFetch(`/api/materials/${editing.id}`, { method: "PUT", token, body: fd });
         toast.success("Bahan baku & konversi diperbarui");
       } else {
-        await apiFetch("/api/materials", { method: "POST", token, plantId: form.plantId, body: fd });
+        await apiFetch("/api/materials", { method: "POST", token, body: fd });
         toast.success("Bahan baku ditambahkan");
       }
       setOpen(false);
@@ -142,7 +138,13 @@ export default function MaterialsPage() {
       await apiFetch("/api/material-losses", {
         method: "POST",
         token,
-        body: JSON.stringify({ materialId: lossTarget.id, qty: Number(lossForm.qty), unitId: Number(lossForm.unitId), reason: lossForm.reason }),
+        body: JSON.stringify({
+          materialId: lossTarget.id,
+          plantId: Number(lossForm.plantId),
+          qty: Number(lossForm.qty),
+          unitId: Number(lossForm.unitId),
+          reason: lossForm.reason,
+        }),
       });
       toast.success("Bahan baku rusak dicatat & stok disesuaikan");
       setLossOpen(false);
@@ -158,7 +160,7 @@ export default function MaterialsPage() {
     <div>
       <PageHeader
         title="Bahan Baku"
-        subtitle="Stok bahan baku, satuan utama, konversi khusus per bahan, dan total nilai aset per plant"
+        subtitle="Stok bahan baku terpusat (lintas semua plant), satuan utama, konversi khusus, dan total nilai aset"
         actions={
           can("materials", "create") && (
             <Button onClick={openCreate}>
@@ -187,7 +189,6 @@ export default function MaterialsPage() {
                     <th className="pb-2.5 pr-3 font-medium">Foto</th>
                     <th className="pb-2.5 pr-3 font-medium">Kode</th>
                     <th className="pb-2.5 pr-3 font-medium">Nama Bahan & Konversi</th>
-                    <th className="pb-2.5 pr-3 font-medium">Plant</th>
                     <th className="pb-2.5 pr-3 font-medium text-right">Stok</th>
                     <th className="pb-2.5 pr-3 font-medium text-right">Harga/Satuan</th>
                     <th className="pb-2.5 pr-3 font-medium text-right">Total Nilai</th>
@@ -218,9 +219,6 @@ export default function MaterialsPage() {
                         )}
                         {r.notes && <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">{r.notes}</p>}
                       </td>
-                      <td className="py-2.5 pr-3 text-xs">
-                        <Badge variant="outline">{r.plant?.code}</Badge>
-                      </td>
                       <td className="py-2.5 pr-3 text-right font-medium whitespace-nowrap">
                         {formatNum(r.stock)} {r.unit?.code}
                       </td>
@@ -235,7 +233,12 @@ export default function MaterialsPage() {
                             className="text-amber-600"
                             onClick={() => {
                               setLossTarget(r);
-                              setLossForm({ qty: "", unitId: String(r.unitId), reason: "" });
+                              setLossForm({
+                                plantId: activePlantId !== "all" ? activePlantId : String(plants[0]?.id ?? ""),
+                                qty: "",
+                                unitId: String(r.unitId),
+                                reason: "",
+                              });
                               setLossOpen(true);
                             }}
                           >
@@ -264,14 +267,6 @@ export default function MaterialsPage() {
 
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit Bahan Baku" : "Tambah Bahan Baku"} size="lg">
         <form onSubmit={save} className="space-y-4">
-          {!editing && (
-            <div>
-              <Label>Plant</Label>
-              <Select value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} required>
-                {plants.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
-              </Select>
-            </div>
-          )}
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <Label>Kode Bahan (opsional, auto)</Label>
@@ -402,6 +397,12 @@ export default function MaterialsPage() {
 
       <Modal open={lossOpen} onClose={() => setLossOpen(false)} title={`Catat Bahan Rusak — ${lossTarget?.name}`}>
         <form onSubmit={submitLoss} className="space-y-4">
+          <div>
+            <Label>Plant Lokasi Kerusakan</Label>
+            <Select value={lossForm.plantId} onChange={(e) => setLossForm({ ...lossForm, plantId: e.target.value })} required>
+              {plants.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
+            </Select>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Qty Rusak</Label>

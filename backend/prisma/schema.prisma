@@ -65,7 +65,6 @@ model Plant {
   updatedAt DateTime @updatedAt
 
   userAccess    UserPlantAccess[]
-  materials     Material[]
   purchases     Purchase[]
   productions   Production[]
   plantStocks   PlantStock[]
@@ -289,11 +288,10 @@ model Bank {
 }
 
 // ───────────── BAHAN BAKU ─────────────
-/// Stok bahan baku dikelola per plant. `stock` selalu dalam satuan dasar (unitId). price = harga rata-rata tertimbang.
+/// Stok bahan baku dikelola secara global (lintas semua plant). `stock` selalu dalam satuan dasar (unitId). price = harga rata-rata tertimbang.
 model Material {
   id        Int      @id @default(autoincrement())
   code      String   @unique @db.VarChar(30)
-  plantId   Int
   name      String   @db.VarChar(150)
   photo     String?  @db.VarChar(255)
   unitId    Int
@@ -304,15 +302,12 @@ model Material {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  plant         Plant                    @relation(fields: [plantId], references: [id])
   unit          Unit                     @relation(fields: [unitId], references: [id])
   conversions   MaterialUnitConversion[]
   purchaseItems PurchaseItem[]
   recipeItems   ProductRecipeItem[]
   usages        ProductionMaterialUsage[]
   losses        MaterialLoss[]
-
-  @@index([plantId])
 }
 
 /// Konversi khusus per bahan baku: 1 [unitId] = factorToBase × [material.unitId (satuan utama)].

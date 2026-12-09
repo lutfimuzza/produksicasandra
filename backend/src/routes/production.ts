@@ -53,9 +53,6 @@ async function deductMaterialsForProduction(tx: Tx, prod: any) {
   for (const it of items) {
     const m = mats.find((x) => x.id === it.materialId);
     if (!m) throw new HttpError(400, `Bahan baku id ${it.materialId} tidak ditemukan`);
-    if (m.plantId !== prod.plantId) {
-      throw new HttpError(422, `Bahan baku '${m.name}' berada di plant lain. Pastikan resep memakai bahan baku milik plant produksi.`);
-    }
     const perUnitBase = await convertMaterialQty(tx, m, it.qty, it.unitId, graph);
     const totalNeeded = round4(perUnitBase.mul(prod.qty));
     if (D(m.stock).lt(totalNeeded)) {

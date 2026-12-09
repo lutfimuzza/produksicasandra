@@ -155,7 +155,7 @@ export default function PurchasesPage() {
     }
   };
 
-  const plantMaterials = materials.filter((m) => !form.plantId || String(m.plantId) === form.plantId);
+  const plantMaterials = materials;
   const grandTotal = form.items.reduce((acc, it) => acc + Number(it.qty || 0) * Number(it.price || 0), 0);
 
   return (

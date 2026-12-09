@@ -12,7 +12,7 @@ router.get(
 
     const [plants, materials, losses, purchases, productions, plantStocks, overallStocks, shipments] = await Promise.all([
       prisma.plant.findMany({ where: { id: { in: plantIds } }, orderBy: { code: "asc" } }),
-      prisma.material.findMany({ where: { plantId: { in: plantIds } }, include: { unit: true, plant: { select: { id: true, code: true, name: true } } } }),
+      prisma.material.findMany({ include: { unit: true } }),
       prisma.materialLoss.findMany({ where: { plantId: { in: plantIds } }, include: { material: true } }),
       prisma.purchase.findMany({ where: { plantId: { in: plantIds } } }),
       prisma.production.findMany({ where: { plantId: { in: plantIds } }, include: { usages: true } }),
@@ -45,7 +45,6 @@ router.get(
     );
 
     const perPlant = plants.map((pl) => {
-      const matVal = round2(materials.filter((m) => m.plantId === pl.id).reduce((a, m) => a.add(D(m.stock).mul(m.price)), D(0)));
       const lossVal = round2(losses.filter((l) => l.plantId === pl.id).reduce((a, l) => a.add(l.value), D(0)));
       const purApp = round2(purchases.filter((p) => p.plantId === pl.id && p.status === "APPROVED").reduce((a, p) => a.add(p.total), D(0)));
       const purPend = round2(purchases.filter((p) => p.plantId === pl.id && p.status === "MENUNGGU_VERIFIKASI").reduce((a, p) => a.add(p.total), D(0)));
@@ -55,7 +54,7 @@ router.get(
         plantId: pl.id,
         plantCode: pl.code,
         plantName: pl.name,
-        materialAsset: matVal.toString(),
+        materialAsset: "0",
         materialLoss: lossVal.toString(),
         purchaseApproved: purApp.toString(),
         purchasePending: purPend.toString(),

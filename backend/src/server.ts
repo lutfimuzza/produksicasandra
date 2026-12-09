@@ -41,7 +41,7 @@ app.get("/api/dashboard", async (req, res, next) => {
   try {
     const plantIds = readPlantIds(req);
     const [materials, pendingPurchases, activeProds, plantStocks, overallStocks, recentAudits] = await Promise.all([
-      prisma.material.findMany({ where: { plantId: { in: plantIds } } }),
+      prisma.material.findMany(),
       prisma.purchase.count({ where: { plantId: { in: plantIds }, status: "MENUNGGU_VERIFIKASI" } }),
       prisma.production.findMany({ where: { plantId: { in: plantIds }, status: { in: ["MENUNGGU", "DIKERJAKAN", "SELESAI_SEBAGIAN"] } }, include: { recipe: true, plant: true }, orderBy: { id: "desc" }, take: 6 }),
       prisma.plantStock.findMany({ where: { plantId: { in: plantIds } } }),
