@@ -42,6 +42,7 @@ cp frontend/.env.example frontend/.env.local
 ```
 
 Sesuaikan `DATABASE_URL` dan `JWT_SECRET` di `backend/.env`, serta `AUTH_SECRET` di `frontend/.env.local`.
+`HOST` mengatur alamat bind API; untuk deployment di belakang reverse proxy, gunakan `HOST=127.0.0.1` agar port API hanya dapat diakses lokal.
 
 ### 2. Instalasi Dependensi
 
@@ -79,6 +80,10 @@ npm run dev:frontend
 | Purchasing | `purchasing1` | `password123` | PLT-01 |
 | Produksi | `produksi1` | `password123` | PLT-01 |
 | Keuangan | `keuangan1` | `password123` | PLT-01, PLT-02 |
+
+### Import User dari ERP
+
+Menu Manajemen User menyediakan import username dan bcrypt password hash dari tabel `erp.users`. User baru dibuat nonaktif dengan role tanpa izin; lengkapi profil, role, dan akses plant melalui Edit sebelum mengaktifkannya. Username yang sudah terdaftar tidak ditimpa.
 
 ### 6. Push ke Repository GitHub
 

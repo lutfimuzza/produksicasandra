@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Database, Pencil, Plus, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useApp } from "@/components/providers";
 import { Badge, Button, Card, CardContent, Input, Label, Modal, PageHeader, Select } from "@/components/ui/primitives";
@@ -15,6 +15,7 @@ export default function UsersPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
   const [form, setForm] = useState({ name: "", username: "", email: "", password: "", roleId: "", isActive: true, plantIds: [] as number[] });
 
   const load = async () => {
@@ -88,6 +89,24 @@ export default function UsersPage() {
     }
   };
 
+  const importFromErp = async () => {
+    if (!confirm("Import username dan password dari ERP? Akun baru akan dibuat nonaktif tanpa akses plant; lengkapi data, role, dan plant melalui Edit sebelum mengaktifkannya. Username yang sudah ada tidak akan diubah.")) return;
+    setImporting(true);
+    try {
+      const result = await apiFetch<{ data: { imported: number; skippedExisting: number; skippedInvalid: number } }>("/api/users/import-erp", {
+        method: "POST",
+        token,
+      });
+      const { imported, skippedExisting, skippedInvalid } = result.data;
+      toast.success(`Import selesai: ${imported} ditambahkan, ${skippedExisting} sudah ada, ${skippedInvalid} dilewati karena data tidak valid`);
+      await load();
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -95,9 +114,14 @@ export default function UsersPage() {
         subtitle="Kelola akun pengguna, role, reset password, dan hak akses plant"
         actions={
           can("users", "create") && (
-            <Button onClick={openCreate}>
-              <Plus className="h-4 w-4" /> Tambah User
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={importFromErp} disabled={importing}>
+                <Database className="h-4 w-4" /> {importing ? "Mengimpor..." : "Import dari ERP"}
+              </Button>
+              <Button onClick={openCreate}>
+                <Plus className="h-4 w-4" /> Tambah User
+              </Button>
+            </div>
           )
         }
       />

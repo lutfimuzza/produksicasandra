@@ -20,6 +20,7 @@ import adminRoutes, { publicSettings } from "./routes/admin";
 fs.mkdirSync(uploadRoot, { recursive: true });
 
 const app = express();
+app.set("trust proxy", "loopback");
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(cors({ origin: env.corsOrigin, credentials: true }));
 app.use(morgan("dev"));
@@ -67,6 +68,6 @@ app.use("/api", adminRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-app.listen(env.port, () => {
+app.listen(env.port, process.env.HOST ?? "0.0.0.0", () => {
   console.log(`Produksi Casandra API running on http://localhost:${env.port}`);
 });

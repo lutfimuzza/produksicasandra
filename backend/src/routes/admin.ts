@@ -22,6 +22,88 @@ const userBase = z.object({
 const userInclude = { role: { select: { id: true, name: true, isSuperAdmin: true } }, plantAccess: { include: { plant: { select: { id: true, code: true, name: true } } } } } as const;
 const strip = ({ passwordHash, ...u }: any) => u;
 
+router.post(
+  "/users/import-erp",
+  can("users", "create"),
+  asyncHandler(async (_req, res) => {
+    const sourceUsers = await prisma.$queryRaw<{ id: number; username: string; password_hash: string | null }[]>`
+      SELECT id, username, password_hash
+      FROM erp.users
+      ORDER BY id
+    `;
+    const users: { id: number; username: string; passwordHash: string }[] = [];
+    const seenUsernames = new Set<string>();
+    let skippedInvalid = 0;
+    let skippedExisting = 0;
+
+    for (const source of sourceUsers) {
+      const username = source.username;
+      const passwordHash = source.password_hash;
+      if (!/^[a-zA-Z0-9._-]{3,60}$/.test(username) || !passwordHash || passwordHash.length !== 60) {
+        skippedInvalid++;
+        continue;
+      }
+      try {
+        bcrypt.getRounds(passwordHash);
+      } catch {
+        skippedInvalid++;
+        continue;
+      }
+      const key = username.toLowerCase();
+      if (seenUsernames.has(key)) {
+        skippedExisting++;
+        continue;
+      }
+      seenUsernames.add(key);
+      users.push({ id: source.id, username, passwordHash });
+    }
+
+    const existingUsers = users.length
+      ? await prisma.user.findMany({ where: { username: { in: users.map((user) => user.username) } }, select: { username: true } })
+      : [];
+    const existingUsernames = new Set(existingUsers.map((user) => user.username.toLowerCase()));
+    const newUsers = users.filter((user) => !existingUsernames.has(user.username.toLowerCase()));
+    skippedExisting += users.length - newUsers.length;
+
+    let imported = 0;
+    if (newUsers.length) {
+      imported = await prisma.$transaction(async (tx) => {
+        let role = await tx.role.findUnique({ where: { name: "ERP Import (Nonaktif)" } });
+        if (role) {
+          const permissionCount = await tx.roleMenuPermission.count({ where: { roleId: role.id } });
+          if (role.isSuperAdmin || permissionCount) throw new HttpError(409, "Role ERP Import sudah memiliki akses; periksa konfigurasi role terlebih dahulu");
+        } else {
+          role = await tx.role.create({
+            data: { name: "ERP Import (Nonaktif)", description: "Akun impor ERP; lengkapi data dan akses sebelum diaktifkan" },
+          });
+        }
+
+        const result = await tx.user.createMany({
+          data: newUsers.map((user) => ({
+            name: user.username,
+            username: user.username,
+            email: `erp-${user.id}@import.invalid`,
+            passwordHash: user.passwordHash,
+            roleId: role.id,
+            isActive: false,
+          })),
+          skipDuplicates: true,
+        });
+        return result.count;
+      });
+      skippedExisting += newUsers.length - imported;
+    }
+
+    res.locals.audit = {
+      entity: "user",
+      entityId: "erp-import",
+      summary: `Import user ERP: ${imported} ditambahkan`,
+      detail: { imported, skippedExisting, skippedInvalid },
+    };
+    res.json({ data: { imported, skippedExisting, skippedInvalid } });
+  })
+);
+
 router.get(
   "/users",
   can("users", "view"),
