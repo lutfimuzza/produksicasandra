@@ -1,0 +1,581 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────── ENUMS ─────────────
+enum PurchaseStatus {
+  MENUNGGU_VERIFIKASI
+  APPROVED
+  REJECTED
+  DIBATALKAN
+}
+
+enum ItemStatus {
+  BARANG_BARU
+  RESTOK
+}
+
+enum ProductionStatus {
+  MENUNGGU
+  DIKERJAKAN
+  SELESAI_SEBAGIAN
+  SELESAI
+}
+
+enum LossType {
+  RUSAK
+  SHORTAGE_PRODUKSI
+  LAINNYA
+}
+
+enum StockMovementType {
+  PRODUKSI_MASUK
+  KIRIM_KE_KESELURUHAN
+  KIRIM_KE_BRANCH
+  PENYESUAIAN
+}
+
+enum ShipmentStatus {
+  DRAFT
+}
+
+enum PaymentType {
+  BANK
+  NON_BANK
+}
+
+// ───────────── ACCESS CONTROL ─────────────
+model Plant {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(150)
+  city      String?  @db.VarChar(100)
+  address   String?  @db.Text
+  contact   String?  @db.VarChar(100)
+  picName   String?  @db.VarChar(100)
+  photo     String?  @db.VarChar(255)
+  settings  Json?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userAccess    UserPlantAccess[]
+  materials     Material[]
+  purchases     Purchase[]
+  productions   Production[]
+  plantStocks   PlantStock[]
+  overallStocks OverallStock[]
+  losses        MaterialLoss[]
+  movements     StockMovement[]
+  shipments     BranchShipment[]
+}
+
+model Role {
+  id           Int      @id @default(autoincrement())
+  name         String   @unique @db.VarChar(80)
+  description  String?  @db.VarChar(255)
+  isSuperAdmin Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users       User[]
+  permissions RoleMenuPermission[]
+}
+
+model Menu {
+  id        Int      @id @default(autoincrement())
+  slug      String   @unique @db.VarChar(80)
+  label     String   @db.VarChar(100)
+  path      String?  @db.VarChar(150)
+  icon      String   @default("Circle") @db.VarChar(60)
+  parentId  Int?
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  parent      Menu?                @relation("MenuTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Menu[]               @relation("MenuTree")
+  permissions RoleMenuPermission[]
+
+  @@index([parentId, sortOrder])
+}
+
+model RoleMenuPermission {
+  id         Int     @id @default(autoincrement())
+  roleId     Int
+  menuId     Int
+  canView    Boolean @default(false)
+  canCreate  Boolean @default(false)
+  canUpdate  Boolean @default(false)
+  canDelete  Boolean @default(false)
+  canApprove Boolean @default(false)
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  menu Menu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, menuId])
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(120)
+  username     String   @unique @db.VarChar(60)
+  email        String   @unique @db.VarChar(150)
+  passwordHash String   @db.VarChar(100)
+  avatar       String?  @db.VarChar(255)
+  roleId       Int
+  isActive     Boolean  @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  role         Role              @relation(fields: [roleId], references: [id])
+  plantAccess  UserPlantAccess[]
+  auditLogs    AuditLog[]
+
+  @@index([roleId])
+}
+
+model UserPlantAccess {
+  id      Int @id @default(autoincrement())
+  userId  Int
+  plantId Int
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, plantId])
+}
+
+model AppSetting {
+  key       String   @id @db.VarChar(80)
+  value     String?  @db.Text
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  userName   String?  @db.VarChar(120)
+  action     String   @db.VarChar(40)
+  entity     String   @db.VarChar(80)
+  entityId   String?  @db.VarChar(60)
+  summary    String?  @db.VarChar(500)
+  detail     Json?
+  method     String   @db.VarChar(10)
+  path       String   @db.VarChar(255)
+  statusCode Int
+  ip         String?  @db.VarChar(60)
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// ───────────── MASTER DATA ─────────────
+model Unit {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(60)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  conversionsFrom UnitConversion[] @relation("ConvFrom")
+  conversionsTo   UnitConversion[] @relation("ConvTo")
+  materialConvs   MaterialUnitConversion[]
+  materials       Material[]
+  purchaseItems   PurchaseItem[]
+  recipeItems     ProductRecipeItem[]
+}
+
+/// 1 fromUnit = factor x toUnit. Konversi dua arah diturunkan otomatis (1/factor) atau lewat graf (multi-hop).
+model UnitConversion {
+  id         Int     @id @default(autoincrement())
+  fromUnitId Int
+  toUnitId   Int
+  factor     Decimal @db.Decimal(20, 8)
+
+  fromUnit Unit @relation("ConvFrom", fields: [fromUnitId], references: [id], onDelete: Cascade)
+  toUnit   Unit @relation("ConvTo", fields: [toUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([fromUnitId, toUnitId])
+}
+
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(30)
+  name      String   @db.VarChar(150)
+  phone     String?  @db.VarChar(50)
+  email     String?  @db.VarChar(150)
+  address   String?  @db.Text
+  notes     String?  @db.Text
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchases Purchase[]
+}
+
+model Category {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(80)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  masters MasterRecipe[]
+}
+
+/// "Jenis" segmen produk: Wanita, Pria, Anak-anak, Unisex
+model ProductType {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(80)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  masters MasterRecipe[]
+}
+
+model Color {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(60)
+  hex       String?  @db.VarChar(9)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  recipes ProductRecipe[]
+}
+
+model Size {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(30)
+  sortOrder Int      @default(0)
+  noPrefix  Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  recipes ProductRecipe[]
+}
+
+model PaymentMethod {
+  id        Int         @id @default(autoincrement())
+  name      String      @unique @db.VarChar(80)
+  type      PaymentType @default(NON_BANK)
+  isActive  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+
+  purchases Purchase[]
+}
+
+model Bank {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique @db.VarChar(20)
+  name        String   @db.VarChar(100)
+  accountNo   String?  @db.VarChar(50)
+  accountName String?  @db.VarChar(120)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  purchases Purchase[]
+}
+
+// ───────────── BAHAN BAKU ─────────────
+/// Stok bahan baku dikelola per plant. `stock` selalu dalam satuan dasar (unitId). price = harga rata-rata tertimbang.
+model Material {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(30)
+  plantId   Int
+  name      String   @db.VarChar(150)
+  photo     String?  @db.VarChar(255)
+  unitId    Int
+  price     Decimal  @default(0) @db.Decimal(18, 2)
+  stock     Decimal  @default(0) @db.Decimal(18, 4)
+  notes     String?  @db.Text
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  plant         Plant                    @relation(fields: [plantId], references: [id])
+  unit          Unit                     @relation(fields: [unitId], references: [id])
+  conversions   MaterialUnitConversion[]
+  purchaseItems PurchaseItem[]
+  recipeItems   ProductRecipeItem[]
+  usages        ProductionMaterialUsage[]
+  losses        MaterialLoss[]
+
+  @@index([plantId])
+}
+
+/// Konversi khusus per bahan baku: 1 [unitId] = factorToBase × [material.unitId (satuan utama)].
+/// Contoh: Kain A (1 Yard = 0.8 Meter), Kain B (1 Yard = 0.9 Meter), Manik-manik (1 Gram = 10 Pcs, roundToInt = true).
+model MaterialUnitConversion {
+  id           Int     @id @default(autoincrement())
+  materialId   Int
+  unitId       Int
+  factorToBase Decimal @db.Decimal(20, 8)
+  roundToInt   Boolean @default(false)
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  unit     Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, unitId])
+}
+
+model Purchase {
+  id            Int            @id @default(autoincrement())
+  trxNo         String         @unique @db.VarChar(40)
+  date          DateTime       @db.Date
+  plantId         Int
+  supplierId      Int
+  paymentMethod   String         @db.VarChar(100)
+  paymentMethodId Int?
+  bankId          Int?
+  total           Decimal        @default(0) @db.Decimal(18, 2)
+  photo         String?        @db.VarChar(255)
+  notes         String?        @db.Text
+  status        PurchaseStatus @default(MENUNGGU_VERIFIKASI)
+  createdById   Int
+  createdByName String         @db.VarChar(120)
+  createdAt     DateTime       @default(now())
+  verifiedById  Int?
+  verifiedByName String?       @db.VarChar(120)
+  verifiedAt    DateTime?
+  verifyNote    String?        @db.VarChar(255)
+  updatedAt     DateTime       @updatedAt
+
+  plant         Plant          @relation(fields: [plantId], references: [id])
+  supplier      Supplier       @relation(fields: [supplierId], references: [id])
+  method        PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  bank          Bank?          @relation(fields: [bankId], references: [id], onDelete: SetNull)
+  items         PurchaseItem[]
+
+  @@index([plantId, status])
+  @@index([date])
+}
+
+model PurchaseItem {
+  id         Int     @id @default(autoincrement())
+  purchaseId Int
+  materialId Int
+  qty        Decimal @db.Decimal(18, 4)
+  unitId     Int
+  price      Decimal @db.Decimal(18, 2) // harga per satuan pembelian
+  subtotal   Decimal @db.Decimal(18, 2)
+  qtyBase    Decimal @db.Decimal(18, 4) // qty dalam satuan dasar bahan
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id])
+  unit     Unit     @relation(fields: [unitId], references: [id])
+
+  @@index([purchaseId])
+  @@index([materialId])
+}
+
+model MaterialLoss {
+  id           Int      @id @default(autoincrement())
+  plantId      Int
+  materialId   Int
+  productionId Int?
+  type         LossType
+  qty          Decimal  @db.Decimal(18, 4) // satuan dasar
+  value        Decimal  @db.Decimal(18, 2)
+  reason       String?  @db.VarChar(255)
+  createdByName String? @db.VarChar(120)
+  createdAt    DateTime @default(now())
+
+  plant      Plant       @relation(fields: [plantId], references: [id])
+  material   Material    @relation(fields: [materialId], references: [id])
+  production Production? @relation(fields: [productionId], references: [id], onDelete: SetNull)
+
+  @@index([plantId])
+  @@index([productionId])
+}
+
+// ───────────── RESEP ─────────────
+model MasterRecipe {
+  id          Int      @id @default(autoincrement())
+  msku        String   @unique @db.VarChar(20)
+  name        String   @db.VarChar(150)
+  categoryId  Int
+  typeId      Int
+  description String?  @db.Text
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category Category        @relation(fields: [categoryId], references: [id])
+  type     ProductType     @relation(fields: [typeId], references: [id])
+  recipes  ProductRecipe[]
+}
+
+model ProductRecipe {
+  id        Int      @id @default(autoincrement())
+  sku       String   @unique @db.VarChar(20)
+  masterId  Int
+  colorId   Int
+  sizeId    Int
+  name      String   @db.VarChar(200)
+  hpp       Decimal  @default(0) @db.Decimal(18, 2)
+  photo     String?  @db.VarChar(255)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  master        MasterRecipe        @relation(fields: [masterId], references: [id])
+  color         Color               @relation(fields: [colorId], references: [id])
+  size          Size                @relation(fields: [sizeId], references: [id])
+  items         ProductRecipeItem[]
+  productions   Production[]
+  plantStocks   PlantStock[]
+  overallStocks OverallStock[]
+  movements     StockMovement[]
+  shipmentItems BranchShipmentItem[]
+
+  @@unique([masterId, colorId, sizeId])
+}
+
+model ProductRecipeItem {
+  id         Int     @id @default(autoincrement())
+  recipeId   Int
+  materialId Int
+  qty        Decimal @db.Decimal(18, 4) // per 1 unit produk
+  unitId     Int
+
+  recipe   ProductRecipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  material Material      @relation(fields: [materialId], references: [id])
+  unit     Unit          @relation(fields: [unitId], references: [id])
+
+  @@index([recipeId])
+}
+
+// ───────────── PRODUKSI ─────────────
+model Production {
+  id                  Int              @id @default(autoincrement())
+  code                String           @unique @db.VarChar(40)
+  plantId             Int
+  recipeId            Int
+  startDate           DateTime         @db.Date
+  endDate             DateTime?        @db.Date
+  qty                 Int
+  qtyProduced         Int              @default(0)
+  laborCostPerUnit    Decimal          @default(0) @db.Decimal(18, 2)
+  otherCostPerUnit    Decimal          @default(0) @db.Decimal(18, 2) // total biaya lainnya / qty
+  otherCostTotal      Decimal          @default(0) @db.Decimal(18, 2)
+  materialCostPerUnit Decimal          @default(0) @db.Decimal(18, 2)
+  hppPerUnit          Decimal          @default(0) @db.Decimal(18, 2)
+  totalHpp            Decimal          @default(0) @db.Decimal(18, 2)
+  itemStatus          ItemStatus       @default(BARANG_BARU)
+  status              ProductionStatus @default(MENUNGGU)
+  materialsDeducted   Boolean          @default(false)
+  shortageQty         Int              @default(0)
+  notes               String?          @db.Text
+  createdByName       String?          @db.VarChar(120)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  plant  Plant         @relation(fields: [plantId], references: [id])
+  recipe ProductRecipe @relation(fields: [recipeId], references: [id])
+  usages ProductionMaterialUsage[]
+  losses MaterialLoss[]
+
+  @@index([plantId, status])
+}
+
+model ProductionMaterialUsage {
+  id           Int     @id @default(autoincrement())
+  productionId Int
+  materialId   Int
+  qtyBase      Decimal @db.Decimal(18, 4) // total terpotong (satuan dasar)
+  unitPrice    Decimal @db.Decimal(18, 2) // harga rata-rata saat dipotong
+  value        Decimal @db.Decimal(18, 2)
+
+  production Production @relation(fields: [productionId], references: [id], onDelete: Cascade)
+  material   Material   @relation(fields: [materialId], references: [id])
+
+  @@index([productionId])
+}
+
+// ───────────── STOK BARANG JADI ─────────────
+model PlantStock {
+  id         Int      @id @default(autoincrement())
+  plantId    Int
+  recipeId   Int
+  stock      Int      @default(0)
+  hppPerUnit Decimal  @default(0) @db.Decimal(18, 2)
+  updatedAt  DateTime @updatedAt
+
+  plant  Plant         @relation(fields: [plantId], references: [id])
+  recipe ProductRecipe @relation(fields: [recipeId], references: [id])
+
+  @@unique([plantId, recipeId])
+}
+
+model OverallStock {
+  id         Int      @id @default(autoincrement())
+  plantId    Int
+  recipeId   Int
+  stock      Int      @default(0)
+  hppPerUnit Decimal  @default(0) @db.Decimal(18, 2)
+  updatedAt  DateTime @updatedAt
+
+  plant  Plant         @relation(fields: [plantId], references: [id])
+  recipe ProductRecipe @relation(fields: [recipeId], references: [id])
+
+  @@unique([plantId, recipeId])
+}
+
+model StockMovement {
+  id            Int               @id @default(autoincrement())
+  type          StockMovementType
+  plantId       Int
+  recipeId      Int
+  qty           Int
+  hppPerUnit    Decimal           @db.Decimal(18, 2)
+  refType       String?           @db.VarChar(40)
+  refId         Int?
+  note          String?           @db.VarChar(255)
+  createdByName String?           @db.VarChar(120)
+  createdAt     DateTime          @default(now())
+
+  plant  Plant         @relation(fields: [plantId], references: [id])
+  recipe ProductRecipe @relation(fields: [recipeId], references: [id])
+
+  @@index([plantId, recipeId])
+  @@index([createdAt])
+}
+
+// ───────────── KIRIM KE BRANCH (DRAFT / TAHAP LANJUTAN) ─────────────
+model BranchShipment {
+  id            Int            @id @default(autoincrement())
+  code          String         @unique @db.VarChar(40)
+  plantId       Int
+  branchName    String         @db.VarChar(150)
+  status        ShipmentStatus @default(DRAFT)
+  notes         String?        @db.Text
+  createdByName String?        @db.VarChar(120)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  plant Plant                @relation(fields: [plantId], references: [id])
+  items BranchShipmentItem[]
+}
+
+model BranchShipmentItem {
+  id         Int     @id @default(autoincrement())
+  shipmentId Int
+  recipeId   Int
+  qty        Int
+  hppPerUnit Decimal @default(0) @db.Decimal(18, 2)
+
+  shipment BranchShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  recipe   ProductRecipe  @relation(fields: [recipeId], references: [id])
+}
