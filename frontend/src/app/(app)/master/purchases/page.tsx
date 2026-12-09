@@ -18,7 +18,7 @@ const STATUS_BADGE: Record<string, "warning" | "success" | "danger" | "default">
 };
 
 export default function PurchasesPage() {
-  const { token, activePlantId, plants, can } = useApp();
+  const { token, can } = useApp();
   const [rows, setRows] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [materials, setMaterials] = useState<any[]>([]);
@@ -33,7 +33,6 @@ export default function PurchasesPage() {
   const [verifyNote, setVerifyNote] = useState("");
 
   const [form, setForm] = useState({
-    plantId: "",
     date: new Date().toISOString().slice(0, 10),
     supplierId: "",
     paymentMethodId: "",
@@ -45,9 +44,9 @@ export default function PurchasesPage() {
   const load = async () => {
     if (!token) return;
     const [p, s, m, u, gc, pm, bk] = await Promise.all([
-      apiFetch(`/api/purchases${statusFilter ? `?status=${statusFilter}` : ""}`, { token, plantId: activePlantId }),
+      apiFetch(`/api/purchases${statusFilter ? `?status=${statusFilter}` : ""}`, { token }),
       apiFetch("/api/suppliers?active=true", { token }),
-      apiFetch("/api/materials?active=true", { token, plantId: activePlantId }),
+      apiFetch("/api/materials?active=true", { token }),
       apiFetch("/api/units?active=true", { token }),
       apiFetch("/api/unit-conversions", { token }),
       apiFetch("/api/payment-methods?active=true", { token }),
@@ -64,14 +63,12 @@ export default function PurchasesPage() {
 
   useEffect(() => {
     load().catch((e) => toast.error(e.message));
-  }, [token, activePlantId, statusFilter]);
+  }, [token, statusFilter]);
 
   const openModal = () => {
-    const pid = activePlantId !== "all" ? activePlantId : String(plants[0]?.id ?? "");
     const firstPm = paymentMethods[0];
     setFile(null);
     setForm({
-      plantId: pid,
       date: new Date().toISOString().slice(0, 10),
       supplierId: String(suppliers[0]?.id ?? ""),
       paymentMethodId: String(firstPm?.id ?? ""),
@@ -110,7 +107,6 @@ export default function PurchasesPage() {
       fd.append(
         "data",
         JSON.stringify({
-          plantId: Number(form.plantId),
           date: form.date,
           supplierId: Number(form.supplierId),
           paymentMethodId: form.paymentMethodId ? Number(form.paymentMethodId) : undefined,
@@ -120,7 +116,7 @@ export default function PurchasesPage() {
         })
       );
       if (file) fd.append("photo", file);
-      await apiFetch("/api/purchases", { method: "POST", token, plantId: form.plantId, body: fd });
+      await apiFetch("/api/purchases", { method: "POST", token, body: fd });
       toast.success("Pembelian dibuat (Menunggu Verifikasi)");
       setOpenCreate(false);
       load();
@@ -193,7 +189,6 @@ export default function PurchasesPage() {
                   <tr className="border-b text-left text-xs text-muted-foreground">
                     <th className="pb-2.5 pr-3 font-medium">Tanggal</th>
                     <th className="pb-2.5 pr-3 font-medium">No Transaksi</th>
-                    <th className="pb-2.5 pr-3 font-medium">Plant</th>
                     <th className="pb-2.5 pr-3 font-medium">Supplier</th>
                     <th className="pb-2.5 pr-3 font-medium">Pembayaran</th>
                     <th className="pb-2.5 pr-3 font-medium text-right">Total</th>
@@ -206,7 +201,6 @@ export default function PurchasesPage() {
                     <tr key={r.id} className="hover:bg-muted/40">
                       <td className="py-2.5 pr-3 text-xs whitespace-nowrap">{formatDate(r.date)}</td>
                       <td className="py-2.5 pr-3 font-mono text-xs font-semibold">{r.trxNo}</td>
-                      <td className="py-2.5 pr-3"><Badge variant="outline">{r.plant?.code}</Badge></td>
                       <td className="py-2.5 pr-3 font-medium">{r.supplier?.name}</td>
                       <td className="py-2.5 pr-3 text-xs text-muted-foreground">{r.paymentMethod}</td>
                       <td className="py-2.5 pr-3 text-right font-semibold whitespace-nowrap">{formatRp(r.total)}</td>
@@ -231,12 +225,6 @@ export default function PurchasesPage() {
       <Modal open={openCreate} onClose={() => setOpenCreate(false)} title="Buat Pembelian Bahan Baku" size="lg">
         <form onSubmit={createPurchase} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <Label>Plant</Label>
-              <Select value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} required>
-                {plants.map((p) => <option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}
-              </Select>
-            </div>
             <div>
               <Label>Tanggal</Label>
               <Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required />
@@ -384,7 +372,7 @@ export default function PurchasesPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs rounded-xl border p-3.5 bg-muted/20">
               <div><span className="text-muted-foreground block">Tanggal</span><span className="font-medium">{formatDate(detail.date)}</span></div>
               <div><span className="text-muted-foreground block">Supplier</span><span className="font-medium">{detail.supplier?.name}</span></div>
-              <div><span className="text-muted-foreground block">Plant</span><span className="font-medium">{detail.plant?.name}</span></div>
+              <div><span className="text-muted-foreground block">Metode Pembayaran</span><span className="font-medium">{detail.paymentMethod}</span></div>
               <div><span className="text-muted-foreground block">Dibuat Oleh</span><span className="font-medium">{detail.createdByName} ({formatDateTime(detail.createdAt)})</span></div>
               <div><span className="text-muted-foreground block">Diverifikasi Oleh</span><span className="font-medium">{detail.verifiedByName ? `${detail.verifiedByName} (${formatDateTime(detail.verifiedAt)})` : "Belum diverifikasi"}</span></div>
               <div><span className="text-muted-foreground block">Status</span><Badge variant={STATUS_BADGE[detail.status] || "default"}>{detail.status.replace("_", " ")}</Badge></div>

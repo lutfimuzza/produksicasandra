@@ -191,14 +191,12 @@ const purchaseSchema = z.object({
   paymentMethodId: z.preprocess(emptyToUndef, z.coerce.number().int().positive().optional()),
   bankId: z.preprocess(emptyToUndef, z.coerce.number().int().positive().optional()),
   notes: optStr,
-  plantId: z.coerce.number().int().optional(),
   items: z.array(itemSchema).min(1, "minimal 1 item bahan baku"),
 });
 const purchaseInclude = {
   supplier: true,
   method: true,
   bank: true,
-  plant: { select: { id: true, code: true, name: true } },
   items: { include: { material: { include: { unit: true } }, unit: true } },
 } as const;
 
@@ -217,7 +215,7 @@ async function resolvePayment(tx: Tx, b: { paymentMethod?: string; paymentMethod
   return { paymentMethod: pm.name, paymentMethodId: pm.id, bankId: null as number | null };
 }
 
-async function buildItems(tx: Tx, _plantId: number, items: z.infer<typeof itemSchema>[]) {
+async function buildItems(tx: Tx, items: z.infer<typeof itemSchema>[]) {
   const mats = await tx.material.findMany({ where: { id: { in: items.map((i) => i.materialId) } } });
   const graph = await loadConversionGraph(tx);
   let total = D(0);
@@ -237,11 +235,11 @@ router.get(
   "/purchases",
   asyncHandler(async (req, res) => {
     const { status, search, from, to } = req.query as Record<string, string>;
-    const where: Prisma.PurchaseWhereInput = { plantId: { in: readPlantIds(req) } };
+    const where: Prisma.PurchaseWhereInput = {};
     if (status) where.status = status as any;
     if (search) where.OR = [{ trxNo: { contains: search } }, { supplier: { name: { contains: search } } }];
     if (from || to) where.date = { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) };
-    const rows = await prisma.purchase.findMany({ where, include: { supplier: true, plant: { select: { id: true, code: true, name: true } }, _count: { select: { items: true } } }, orderBy: { id: "desc" }, take: 1000 });
+    const rows = await prisma.purchase.findMany({ where, include: { supplier: true, _count: { select: { items: true } } }, orderBy: { id: "desc" }, take: 1000 });
     res.json({ data: rows });
   })
 );
@@ -252,7 +250,6 @@ router.get(
   asyncHandler(async (req, res) => {
     const p = await prisma.purchase.findUnique({ where: { id: Number(req.params.id) }, include: purchaseInclude });
     if (!p) throw new HttpError(404, "Pembelian tidak ditemukan");
-    assertPlantAccess(req, p.plantId);
     res.json({ data: p });
   })
 );
@@ -264,19 +261,18 @@ router.post(
   validate({ body: purchaseSchema }),
   asyncHandler(async (req, res) => {
     const b = req.body;
-    const plantId = writePlantId(req, b.plantId);
     const f = fileOf(req, "photo");
     const photo = f ? await saveImage(f, "purchases") : null;
     const p = await withRetry(() =>
       prisma.$transaction(async (tx) => {
         const supplier = await tx.supplier.findUnique({ where: { id: b.supplierId } });
         if (!supplier) throw new HttpError(400, "Supplier tidak ditemukan");
-        const { rows, total } = await buildItems(tx, plantId, b.items);
+        const { rows, total } = await buildItems(tx, b.items);
         const pay = await resolvePayment(tx, b);
         const trxNo = await nextDailyNo(tx, "PB", async (s) => (await tx.purchase.findFirst({ where: { trxNo: { startsWith: s } }, orderBy: { trxNo: "desc" } }))?.trxNo);
         return tx.purchase.create({
           data: {
-            trxNo, date: b.date, plantId, supplierId: b.supplierId, ...pay, notes: b.notes, photo, total,
+            trxNo, date: b.date, supplierId: b.supplierId, ...pay, notes: b.notes, photo, total,
             status: "MENUNGGU_VERIFIKASI", createdById: req.user!.id, createdByName: req.user!.name,
             items: { create: rows },
           },
@@ -302,9 +298,8 @@ router.put(
     const { old, p } = await prisma.$transaction(async (tx) => {
       const old = await tx.purchase.findUnique({ where: { id } });
       if (!old) throw new HttpError(404, "Pembelian tidak ditemukan");
-      assertPlantAccess(req, old.plantId);
       if (old.status !== "MENUNGGU_VERIFIKASI") throw new HttpError(409, "Hanya pembelian berstatus Menunggu Verifikasi yang dapat diubah");
-      const { rows, total } = await buildItems(tx, old.plantId, b.items);
+      const { rows, total } = await buildItems(tx, b.items);
       const pay = await resolvePayment(tx, b);
       await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
       const p = await tx.purchase.update({
@@ -330,7 +325,6 @@ router.post(
     const p = await prisma.$transaction(async (tx) => {
       const cur = await tx.purchase.findUnique({ where: { id }, include: { items: true } });
       if (!cur) throw new HttpError(404, "Pembelian tidak ditemukan");
-      assertPlantAccess(req, cur.plantId);
       const claim = await tx.purchase.updateMany({
         where: { id, status: "MENUNGGU_VERIFIKASI" },
         data: { status: "APPROVED", verifiedById: req.user!.id, verifiedByName: req.user!.name, verifiedAt: new Date(), verifyNote: req.body.note },
@@ -360,7 +354,6 @@ router.post(
     const id = Number(req.params.id);
     const cur = await prisma.purchase.findUnique({ where: { id } });
     if (!cur) throw new HttpError(404, "Pembelian tidak ditemukan");
-    assertPlantAccess(req, cur.plantId);
     const claim = await prisma.purchase.updateMany({
       where: { id, status: "MENUNGGU_VERIFIKASI" },
       data: { status: "REJECTED", verifiedById: req.user!.id, verifiedByName: req.user!.name, verifiedAt: new Date(), verifyNote: req.body.note },
@@ -379,7 +372,6 @@ router.post(
     const id = Number(req.params.id);
     const cur = await prisma.purchase.findUnique({ where: { id } });
     if (!cur) throw new HttpError(404, "Pembelian tidak ditemukan");
-    assertPlantAccess(req, cur.plantId);
     const claim = await prisma.purchase.updateMany({ where: { id, status: "MENUNGGU_VERIFIKASI" }, data: { status: "DIBATALKAN" } });
     if (!claim.count) throw new HttpError(409, "Hanya pembelian Menunggu Verifikasi yang dapat dibatalkan");
     res.locals.audit = { entity: "purchase", entityId: id, action: "CANCEL", summary: `Membatalkan pembelian ${cur.trxNo}` };
@@ -395,7 +387,6 @@ router.delete(
     const id = Number(req.params.id);
     const cur = await prisma.purchase.findUnique({ where: { id } });
     if (!cur) throw new HttpError(404, "Pembelian tidak ditemukan");
-    assertPlantAccess(req, cur.plantId);
     if (cur.status === "APPROVED") throw new HttpError(409, "Pembelian Approved tidak dapat dihapus (sudah memengaruhi stok)");
     await prisma.purchase.delete({ where: { id } });
     await removeImage(cur.photo);

@@ -65,7 +65,6 @@ model Plant {
   updatedAt DateTime @updatedAt
 
   userAccess    UserPlantAccess[]
-  purchases     Purchase[]
   productions   Production[]
   plantStocks   PlantStock[]
   overallStocks OverallStock[]
@@ -329,7 +328,6 @@ model Purchase {
   id            Int            @id @default(autoincrement())
   trxNo         String         @unique @db.VarChar(40)
   date          DateTime       @db.Date
-  plantId         Int
   supplierId      Int
   paymentMethod   String         @db.VarChar(100)
   paymentMethodId Int?
@@ -347,13 +345,12 @@ model Purchase {
   verifyNote    String?        @db.VarChar(255)
   updatedAt     DateTime       @updatedAt
 
-  plant         Plant          @relation(fields: [plantId], references: [id])
   supplier      Supplier       @relation(fields: [supplierId], references: [id])
   method        PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
   bank          Bank?          @relation(fields: [bankId], references: [id], onDelete: SetNull)
   items         PurchaseItem[]
 
-  @@index([plantId, status])
+  @@index([status])
   @@index([date])
 }
 

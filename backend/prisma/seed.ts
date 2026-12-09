@@ -210,7 +210,6 @@ async function main() {
     data: {
       trxNo: "PB-20261201-0001",
       date: new Date("2026-12-01"),
-      plantId: p1.id,
       supplierId: sup1.id,
       paymentMethod: "Transfer BCA",
       total: 4560000,
@@ -231,7 +230,6 @@ async function main() {
     data: {
       trxNo: "PB-20261204-0001",
       date: new Date("2026-12-04"),
-      plantId: p1.id,
       supplierId: sup2.id,
       paymentMethod: "Transfer Mandiri",
       total: 768000,

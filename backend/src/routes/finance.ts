@@ -14,7 +14,7 @@ router.get(
       prisma.plant.findMany({ where: { id: { in: plantIds } }, orderBy: { code: "asc" } }),
       prisma.material.findMany({ include: { unit: true } }),
       prisma.materialLoss.findMany({ where: { plantId: { in: plantIds } }, include: { material: true } }),
-      prisma.purchase.findMany({ where: { plantId: { in: plantIds } } }),
+      prisma.purchase.findMany(),
       prisma.production.findMany({ where: { plantId: { in: plantIds } }, include: { usages: true } }),
       prisma.plantStock.findMany({ where: { plantId: { in: plantIds } }, include: { plant: true, recipe: true } }),
       prisma.overallStock.findMany({ where: { plantId: { in: plantIds } }, include: { plant: true, recipe: true } }),
@@ -46,8 +46,6 @@ router.get(
 
     const perPlant = plants.map((pl) => {
       const lossVal = round2(losses.filter((l) => l.plantId === pl.id).reduce((a, l) => a.add(l.value), D(0)));
-      const purApp = round2(purchases.filter((p) => p.plantId === pl.id && p.status === "APPROVED").reduce((a, p) => a.add(p.total), D(0)));
-      const purPend = round2(purchases.filter((p) => p.plantId === pl.id && p.status === "MENUNGGU_VERIFIKASI").reduce((a, p) => a.add(p.total), D(0)));
       const plStock = round2(plantStocks.filter((s) => s.plantId === pl.id).reduce((a, s) => a.add(D(s.stock).mul(s.hppPerUnit)), D(0)));
       const ovStock = round2(overallStocks.filter((s) => s.plantId === pl.id).reduce((a, s) => a.add(D(s.stock).mul(s.hppPerUnit)), D(0)));
       return {
@@ -56,8 +54,8 @@ router.get(
         plantName: pl.name,
         materialAsset: "0",
         materialLoss: lossVal.toString(),
-        purchaseApproved: purApp.toString(),
-        purchasePending: purPend.toString(),
+        purchaseApproved: "0",
+        purchasePending: "0",
         plantStockValue: plStock.toString(),
         overallStockValue: ovStock.toString(),
       };
