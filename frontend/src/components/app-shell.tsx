@@ -62,7 +62,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {!collapsed && open && (
                 <div className="pl-3.5 space-y-0.5 border-l border-border/80 ml-4 my-1">
                   {subs.map((sub) => {
-                    const active = sub.path ? pathname === sub.path || pathname.startsWith(sub.path + "/") : false;
+                    const active = sub.path
+                      ? pathname === sub.path ||
+                        (pathname.startsWith(sub.path + "/") &&
+                          !subs.some(
+                            (o) => o.id !== sub.id && o.path && o.path.length > sub.path!.length && (pathname === o.path || pathname.startsWith(o.path + "/"))
+                          ))
+                      : false;
                     return (
                       <Link
                         key={sub.id}
