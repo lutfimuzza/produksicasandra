@@ -8,6 +8,7 @@ import { useApp } from "@/components/providers";
 import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, PageHeader, Select } from "@/components/ui/primitives";
 import { assetUrl, formatNum, formatRp } from "@/lib/utils";
 import { getAvailableUnitsForMaterial, previewBaseQty } from "@/lib/units";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { MaterialSearchPicker, type PickerMaterial } from "@/components/material-picker";
 
 export default function ProductRecipesPage() {
@@ -24,6 +25,7 @@ export default function ProductRecipesPage() {
   const [detail, setDetail] = useState<any>(null);
   const [editing, setEditing] = useState<any>(null);
   const [file, setFile] = useState<File | null>(null);
+  const { busy, run } = useSubmitLock();
 
   const [form, setForm] = useState({
     sku: "",
@@ -109,32 +111,34 @@ export default function ProductRecipesPage() {
       toast.error("Cari dan tambahkan minimal 1 bahan baku pada BOM");
       return;
     }
-    try {
-      const fd = new FormData();
-      fd.append(
-        "data",
-        JSON.stringify({
-          sku: form.sku,
-          masterId: Number(form.masterId),
-          colorId: Number(form.colorId),
-          sizeId: Number(form.sizeId),
-          name: form.name,
-          items: form.items.map((it) => ({ materialId: Number(it.materialId), qty: Number(it.qty), unitId: Number(it.unitId) })),
-        })
-      );
-      if (file) fd.append("photo", file);
-      if (editing) {
-        await apiFetch(`/api/product-recipes/${editing.id}`, { method: "PUT", token, body: fd });
-        toast.success("Resep Barang Produksi diperbarui");
-      } else {
-        await apiFetch("/api/product-recipes", { method: "POST", token, body: fd });
-        toast.success("Resep Barang Produksi dibuat");
+    await run(async () => {
+      try {
+        const fd = new FormData();
+        fd.append(
+          "data",
+          JSON.stringify({
+            sku: form.sku,
+            masterId: Number(form.masterId),
+            colorId: Number(form.colorId),
+            sizeId: Number(form.sizeId),
+            name: form.name,
+            items: form.items.map((it) => ({ materialId: Number(it.materialId), qty: Number(it.qty), unitId: Number(it.unitId) })),
+          })
+        );
+        if (file) fd.append("photo", file);
+        if (editing) {
+          await apiFetch(`/api/product-recipes/${editing.id}`, { method: "PUT", token, body: fd });
+          toast.success("Resep Barang Produksi diperbarui");
+        } else {
+          await apiFetch("/api/product-recipes", { method: "POST", token, body: fd });
+          toast.success("Resep Barang Produksi dibuat");
+        }
+        setOpen(false);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
       }
-      setOpen(false);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    });
   };
 
   const remove = async (r: any) => {
@@ -365,8 +369,8 @@ export default function ProductRecipesPage() {
           </div>
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
-            <Button type="submit">Simpan & Hitung HPP</Button>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>Batal</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Menyimpan..." : "Simpan & Hitung HPP"}</Button>
           </div>
         </form>
       </Modal>

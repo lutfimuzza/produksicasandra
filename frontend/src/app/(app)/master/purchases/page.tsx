@@ -8,6 +8,7 @@ import { useApp } from "@/components/providers";
 import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, PageHeader, Select, Textarea } from "@/components/ui/primitives";
 import { assetUrl, formatDate, formatDateTime, formatNum, formatRp } from "@/lib/utils";
 import { getAvailableUnitsForMaterial, previewBaseQty } from "@/lib/units";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { MaterialSearchPicker, type PickerMaterial } from "@/components/material-picker";
 
 const STATUS_BADGE: Record<string, "warning" | "success" | "danger" | "default"> = {
@@ -31,6 +32,7 @@ export default function PurchasesPage() {
   const [detail, setDetail] = useState<any>(null);
   const [file, setFile] = useState<File | null>(null);
   const [verifyNote, setVerifyNote] = useState("");
+  const { busy, run } = useSubmitLock();
 
   const [form, setForm] = useState({
     date: new Date().toISOString().slice(0, 10),
@@ -102,38 +104,42 @@ export default function PurchasesPage() {
       toast.error("Cari dan tambahkan minimal 1 bahan baku terlebih dahulu");
       return;
     }
-    try {
-      const fd = new FormData();
-      fd.append(
-        "data",
-        JSON.stringify({
-          date: form.date,
-          supplierId: Number(form.supplierId),
-          paymentMethodId: form.paymentMethodId ? Number(form.paymentMethodId) : undefined,
-          bankId: form.bankId ? Number(form.bankId) : undefined,
-          notes: form.notes,
-          items: form.items.map((it) => ({ materialId: Number(it.materialId), qty: Number(it.qty), unitId: Number(it.unitId), price: Number(it.price) })),
-        })
-      );
-      if (file) fd.append("photo", file);
-      await apiFetch("/api/purchases", { method: "POST", token, body: fd });
-      toast.success("Pembelian dibuat (Menunggu Verifikasi)");
-      setOpenCreate(false);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        const fd = new FormData();
+        fd.append(
+          "data",
+          JSON.stringify({
+            date: form.date,
+            supplierId: Number(form.supplierId),
+            paymentMethodId: form.paymentMethodId ? Number(form.paymentMethodId) : undefined,
+            bankId: form.bankId ? Number(form.bankId) : undefined,
+            notes: form.notes,
+            items: form.items.map((it) => ({ materialId: Number(it.materialId), qty: Number(it.qty), unitId: Number(it.unitId), price: Number(it.price) })),
+          })
+        );
+        if (file) fd.append("photo", file);
+        await apiFetch("/api/purchases", { method: "POST", token, body: fd });
+        toast.success("Pembelian dibuat (Menunggu Verifikasi)");
+        setOpenCreate(false);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   const approve = async (id: number) => {
-    try {
-      const r = await apiFetch(`/api/purchases/${id}/approve`, { method: "POST", token, body: JSON.stringify({ note: verifyNote }) });
-      toast.success("Pembelian di-Approve & stok bahan baku bertambah");
-      setDetail(r.data);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        const r = await apiFetch(`/api/purchases/${id}/approve`, { method: "POST", token, body: JSON.stringify({ note: verifyNote }) });
+        toast.success("Pembelian di-Approve & stok bahan baku bertambah");
+        setDetail(r.data);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   const reject = async (id: number) => {
@@ -141,14 +147,16 @@ export default function PurchasesPage() {
       toast.error("Isi catatan alasan penolakan terlebih dahulu");
       return;
     }
-    try {
-      const r = await apiFetch(`/api/purchases/${id}/reject`, { method: "POST", token, body: JSON.stringify({ note: verifyNote }) });
-      toast.success("Pembelian ditolak");
-      setDetail(r.data);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        const r = await apiFetch(`/api/purchases/${id}/reject`, { method: "POST", token, body: JSON.stringify({ note: verifyNote }) });
+        toast.success("Pembelian ditolak");
+        setDetail(r.data);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   const plantMaterials = materials;
@@ -359,8 +367,8 @@ export default function PurchasesPage() {
           </div>
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setOpenCreate(false)}>Batal</Button>
-            <Button type="submit">Simpan (Menunggu Verifikasi)</Button>
+            <Button type="button" variant="outline" onClick={() => setOpenCreate(false)} disabled={busy}>Batal</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Menyimpan..." : "Simpan (Menunggu Verifikasi)"}</Button>
           </div>
         </form>
       </Modal>
@@ -427,11 +435,11 @@ export default function PurchasesPage() {
                   <Input value={verifyNote} onChange={(e) => setVerifyNote(e.target.value)} placeholder="Catatan pemeriksaan nota / barang..." />
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
-                  <Button variant="destructive" onClick={() => reject(detail.id)}>
+                  <Button variant="destructive" onClick={() => reject(detail.id)} disabled={busy}>
                     <XCircle className="h-4 w-4" /> Tolak
                   </Button>
-                  <Button onClick={() => approve(detail.id)}>
-                    <CheckCircle2 className="h-4 w-4" /> Approve & Tambah Stok
+                  <Button onClick={() => approve(detail.id)} disabled={busy}>
+                    <CheckCircle2 className="h-4 w-4" /> {busy ? "Memproses..." : "Approve & Tambah Stok"}
                   </Button>
                 </div>
               </div>

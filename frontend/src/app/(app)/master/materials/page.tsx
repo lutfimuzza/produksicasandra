@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { useApp } from "@/components/providers";
 import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, PageHeader, Select, Textarea } from "@/components/ui/primitives";
 import { assetUrl, formatNum, formatRp } from "@/lib/utils";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 
 interface ConvRow {
   unitId: string;
@@ -24,6 +25,7 @@ export default function MaterialsPage() {
   const [editing, setEditing] = useState<any>(null);
   const [lossTarget, setLossTarget] = useState<any>(null);
   const [file, setFile] = useState<File | null>(null);
+  const { busy, run } = useSubmitLock();
   const [form, setForm] = useState({
     code: "",
     name: "",
@@ -90,34 +92,36 @@ export default function MaterialsPage() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      const fd = new FormData();
-      fd.append(
-        "data",
-        JSON.stringify({
-          code: form.code,
-          name: form.name,
-          unitId: Number(form.unitId),
-          price: Number(form.price),
-          notes: form.notes,
-          conversions: form.conversions
-            .filter((c) => c.unitId && Number(c.factorToBase) > 0 && c.unitId !== form.unitId)
-            .map((c) => ({ unitId: Number(c.unitId), factorToBase: Number(c.factorToBase), roundToInt: c.roundToInt })),
-        })
-      );
-      if (file) fd.append("photo", file);
-      if (editing) {
-        await apiFetch(`/api/materials/${editing.id}`, { method: "PUT", token, body: fd });
-        toast.success("Bahan baku & konversi diperbarui");
-      } else {
-        await apiFetch("/api/materials", { method: "POST", token, body: fd });
-        toast.success("Bahan baku ditambahkan");
+    await run(async () => {
+      try {
+        const fd = new FormData();
+        fd.append(
+          "data",
+          JSON.stringify({
+            code: form.code,
+            name: form.name,
+            unitId: Number(form.unitId),
+            price: Number(form.price),
+            notes: form.notes,
+            conversions: form.conversions
+              .filter((c) => c.unitId && Number(c.factorToBase) > 0 && c.unitId !== form.unitId)
+              .map((c) => ({ unitId: Number(c.unitId), factorToBase: Number(c.factorToBase), roundToInt: c.roundToInt })),
+          })
+        );
+        if (file) fd.append("photo", file);
+        if (editing) {
+          await apiFetch(`/api/materials/${editing.id}`, { method: "PUT", token, body: fd });
+          toast.success("Bahan baku & konversi diperbarui");
+        } else {
+          await apiFetch("/api/materials", { method: "POST", token, body: fd });
+          toast.success("Bahan baku ditambahkan");
+        }
+        setOpen(false);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
       }
-      setOpen(false);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    });
   };
 
   const remove = async (r: any) => {
@@ -134,24 +138,26 @@ export default function MaterialsPage() {
   const submitLoss = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lossTarget) return;
-    try {
-      await apiFetch("/api/material-losses", {
-        method: "POST",
-        token,
-        body: JSON.stringify({
-          materialId: lossTarget.id,
-          plantId: Number(lossForm.plantId),
-          qty: Number(lossForm.qty),
-          unitId: Number(lossForm.unitId),
-          reason: lossForm.reason,
-        }),
-      });
-      toast.success("Bahan baku rusak dicatat & stok disesuaikan");
-      setLossOpen(false);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        await apiFetch("/api/material-losses", {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            materialId: lossTarget.id,
+            plantId: Number(lossForm.plantId),
+            qty: Number(lossForm.qty),
+            unitId: Number(lossForm.unitId),
+            reason: lossForm.reason,
+          }),
+        });
+        toast.success("Bahan baku rusak dicatat & stok disesuaikan");
+        setLossOpen(false);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   const baseUnitCode = units.find((u) => String(u.id) === form.unitId)?.code || "Satuan Utama";
@@ -389,8 +395,8 @@ export default function MaterialsPage() {
             <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
-            <Button type="submit">Simpan</Button>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>Batal</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Menyimpan..." : "Simpan"}</Button>
           </div>
         </form>
       </Modal>
@@ -420,8 +426,8 @@ export default function MaterialsPage() {
             <Textarea value={lossForm.reason} onChange={(e) => setLossForm({ ...lossForm, reason: e.target.value })} required placeholder="Contoh: Kain robek / cacat warna" />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setLossOpen(false)}>Batal</Button>
-            <Button type="submit" variant="destructive">Catat Kerugian</Button>
+            <Button type="button" variant="outline" onClick={() => setLossOpen(false)} disabled={busy}>Batal</Button>
+            <Button type="submit" variant="destructive" disabled={busy}>{busy ? "Menyimpan..." : "Catat Kerugian"}</Button>
           </div>
         </form>
       </Modal>

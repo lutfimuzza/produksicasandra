@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { useApp } from "@/components/providers";
 import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, PageHeader, Select, Textarea } from "@/components/ui/primitives";
 import { formatDate, formatNum, formatRp } from "@/lib/utils";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 
 const PROD_BADGE: Record<string, "default" | "warning" | "info" | "success"> = {
   MENUNGGU: "default",
@@ -22,6 +23,7 @@ export default function ProductionsPage() {
   const [openCreate, setOpenCreate] = useState(false);
   const [progTarget, setProgTarget] = useState<any>(null);
   const [progForm, setProgForm] = useState({ addQty: "0", markFinished: false, shortageReason: "" });
+  const { busy, run } = useSubmitLock();
 
   const [form, setForm] = useState({
     plantId: "",
@@ -66,37 +68,41 @@ export default function ProductionsPage() {
 
   const createWo = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await apiFetch("/api/productions", {
-        method: "POST",
-        token,
-        plantId: form.plantId,
-        body: JSON.stringify({
-          ...form,
-          plantId: Number(form.plantId),
-          recipeId: Number(form.recipeId),
-          qty: Number(form.qty),
-          laborCostPerUnit: Number(form.laborCostPerUnit),
-          otherCostTotal: Number(form.otherCostTotal),
-        }),
-      });
-      toast.success("Work Order produksi dibuat");
-      setOpenCreate(false);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        await apiFetch("/api/productions", {
+          method: "POST",
+          token,
+          plantId: form.plantId,
+          body: JSON.stringify({
+            ...form,
+            plantId: Number(form.plantId),
+            recipeId: Number(form.recipeId),
+            qty: Number(form.qty),
+            laborCostPerUnit: Number(form.laborCostPerUnit),
+            otherCostTotal: Number(form.otherCostTotal),
+          }),
+        });
+        toast.success("Work Order produksi dibuat");
+        setOpenCreate(false);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   const startProd = async (id: number) => {
     if (!confirm("Mulai produksi? Stok bahan baku akan langsung dipotong secara atomik sesuai Qty Produksi.")) return;
-    try {
-      await apiFetch(`/api/productions/${id}/start`, { method: "POST", token });
-      toast.success("Produksi dimulai & bahan baku terpotong");
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        await apiFetch(`/api/productions/${id}/start`, { method: "POST", token });
+        toast.success("Produksi dimulai & bahan baku terpotong");
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   const submitProgress = async (e: React.FormEvent) => {
@@ -112,22 +118,24 @@ export default function ProductionsPage() {
       toast.error("Masukkan jumlah selesai minimal 1 pcs, atau centang 'Tandai Produksi Selesai'");
       return;
     }
-    try {
-      await apiFetch(`/api/productions/${progTarget.id}/progress`, {
-        method: "POST",
-        token,
-        body: JSON.stringify({
-          qtyProduced: progTarget.qtyProduced + addQty,
-          markFinished: progForm.markFinished,
-          shortageReason: progForm.shortageReason,
-        }),
-      });
-      toast.success("Progres produksi diperbarui & stok barang jadi tersinkron");
-      setProgTarget(null);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        await apiFetch(`/api/productions/${progTarget.id}/progress`, {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            qtyProduced: progTarget.qtyProduced + addQty,
+            markFinished: progForm.markFinished,
+            shortageReason: progForm.shortageReason,
+          }),
+        });
+        toast.success("Progres produksi diperbarui & stok barang jadi tersinkron");
+        setProgTarget(null);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   const removeWo = async (id: number) => {
@@ -298,8 +306,8 @@ export default function ProductionsPage() {
           </div>
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setOpenCreate(false)}>Batal</Button>
-            <Button type="submit">Simpan Work Order</Button>
+            <Button type="button" variant="outline" onClick={() => setOpenCreate(false)} disabled={busy}>Batal</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Work Order"}</Button>
           </div>
         </form>
       </Modal>
@@ -388,8 +396,8 @@ export default function ProductionsPage() {
             )}
 
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setProgTarget(null)}>Batal</Button>
-              <Button type="submit">Simpan Progres</Button>
+              <Button type="button" variant="outline" onClick={() => setProgTarget(null)} disabled={busy}>Batal</Button>
+              <Button type="submit" disabled={busy}>{busy ? "Menyimpan..." : "Simpan Progres"}</Button>
             </div>
           </form>
         )}

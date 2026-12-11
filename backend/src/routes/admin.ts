@@ -2,7 +2,7 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { asyncHandler, emptyToUndef, HttpError, idParams, optStr, prisma, validate } from "../lib/core";
-import { can } from "../middleware/auth";
+import { can, invalidateAuthCache } from "../middleware/auth";
 import { acceptForm, fileOf, removeImage, saveImage } from "../middleware/upload";
 import { crudRouter } from "../lib/crud";
 
@@ -175,6 +175,7 @@ router.put(
       });
     });
     if (avatar) await removeImage(old.avatar);
+    invalidateAuthCache(id);
     res.locals.audit = { entity: "user", entityId: id, summary: `Mengubah user '${user.username}'${b.password ? " (reset password)" : ""}`, detail: { ...b, password: b.password ? "***" : undefined } };
     res.json({ data: strip(user) });
   })
@@ -252,6 +253,7 @@ router.put(
       }
       return tx.role.update({ where: { id }, data: rest, include: { permissions: true } });
     });
+    invalidateAuthCache();
     res.locals.audit = { entity: "role", entityId: id, summary: `Mengubah role '${role.name}' (hak akses ${permissions ? "diperbarui" : "tetap"})` };
     res.json({ data: role });
   })
@@ -336,6 +338,7 @@ router.put(
     const photo = f ? await saveImage(f, "plants") : undefined;
     const plant = await prisma.plant.update({ where: { id }, data: { ...req.body, ...(photo ? { photo } : {}) } });
     if (photo) await removeImage(old.photo);
+    invalidateAuthCache();
     res.locals.audit = { entity: "plant", entityId: id, summary: `Mengubah plant '${plant.name}'` };
     res.json({ data: plant });
   })

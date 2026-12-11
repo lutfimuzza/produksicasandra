@@ -13,7 +13,10 @@ export async function generateMetadata(): Promise<Metadata> {
   let appName = "Produksi Casandra";
   let iconUrl = "/icon.svg";
   try {
-    const res = await fetch(`${API_URL}/api/settings/public`, { cache: "no-store" });
+    const res = await fetch(`${API_URL}/api/settings/public`, {
+      next: { revalidate: 60 },
+      signal: AbortSignal.timeout(1000),
+    });
     if (res.ok) {
       const json = await res.json();
       if (json.data?.appName) appName = json.data.appName;

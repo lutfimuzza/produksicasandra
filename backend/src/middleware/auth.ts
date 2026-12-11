@@ -23,7 +23,18 @@ declare global {
   }
 }
 
+const authCache = new Map<number, { user: AuthUser; exp: number }>();
+const AUTH_CACHE_TTL_MS = 30_000;
+
+export function invalidateAuthCache(userId?: number) {
+  if (userId !== undefined) authCache.delete(userId);
+  else authCache.clear();
+}
+
 export async function loadAuthUser(userId: number): Promise<AuthUser | null> {
+  const cached = authCache.get(userId);
+  if (cached && cached.exp > Date.now()) return cached.user;
+
   const u = await prisma.user.findUnique({
     where: { id: userId },
     include: {
@@ -31,7 +42,10 @@ export async function loadAuthUser(userId: number): Promise<AuthUser | null> {
       plantAccess: { include: { plant: true } },
     },
   });
-  if (!u || !u.isActive || !u.role.isActive) return null;
+  if (!u || !u.isActive || !u.role.isActive) {
+    authCache.delete(userId);
+    return null;
+  }
   let plantIds: number[];
   if (u.role.isSuperAdmin) {
     plantIds = (await prisma.plant.findMany({ where: { isActive: true }, select: { id: true } })).map((p) => p.id);
@@ -47,7 +61,9 @@ export async function loadAuthUser(userId: number): Promise<AuthUser | null> {
       perms[p.menu.slug] = { view: p.canView, create: p.canCreate, update: p.canUpdate, delete: p.canDelete, approve: p.canApprove };
     }
   }
-  return { id: u.id, name: u.name, username: u.username, roleId: u.roleId, roleName: u.role.name, isSuperAdmin: u.role.isSuperAdmin, plantIds, perms };
+  const authUser: AuthUser = { id: u.id, name: u.name, username: u.username, roleId: u.roleId, roleName: u.role.name, isSuperAdmin: u.role.isSuperAdmin, plantIds, perms };
+  authCache.set(userId, { user: authUser, exp: Date.now() + AUTH_CACHE_TTL_MS });
+  return authUser;
 }
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {

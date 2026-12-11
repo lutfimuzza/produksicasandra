@@ -6,6 +6,7 @@ import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useApp } from "@/components/providers";
 import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, PageHeader, Select, Textarea } from "@/components/ui/primitives";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 
 export default function MasterRecipesPage() {
   const { token, can } = useApp();
@@ -16,6 +17,7 @@ export default function MasterRecipesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState({ msku: "", name: "", categoryId: "", typeId: "", description: "", isActive: true });
+  const { busy, run } = useSubmitLock();
 
   const load = async () => {
     if (!token) return;
@@ -47,20 +49,22 @@ export default function MasterRecipesPage() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      const body = JSON.stringify({ ...form, categoryId: Number(form.categoryId), typeId: Number(form.typeId) });
-      if (editing) {
-        await apiFetch(`/api/master-recipes/${editing.id}`, { method: "PUT", token, body });
-        toast.success("Resep Master diperbarui");
-      } else {
-        await apiFetch("/api/master-recipes", { method: "POST", token, body });
-        toast.success("Resep Master dibuat");
+    await run(async () => {
+      try {
+        const body = JSON.stringify({ ...form, categoryId: Number(form.categoryId), typeId: Number(form.typeId) });
+        if (editing) {
+          await apiFetch(`/api/master-recipes/${editing.id}`, { method: "PUT", token, body });
+          toast.success("Resep Master diperbarui");
+        } else {
+          await apiFetch("/api/master-recipes", { method: "POST", token, body });
+          toast.success("Resep Master dibuat");
+        }
+        setOpen(false);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
       }
-      setOpen(false);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    });
   };
 
   const remove = async (r: any) => {
@@ -166,8 +170,8 @@ export default function MasterRecipesPage() {
             <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
-            <Button type="submit">Simpan</Button>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>Batal</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Menyimpan..." : "Simpan"}</Button>
           </div>
         </form>
       </Modal>

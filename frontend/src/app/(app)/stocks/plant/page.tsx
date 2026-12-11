@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { useApp } from "@/components/providers";
 import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, PageHeader } from "@/components/ui/primitives";
 import { formatNum, formatRp } from "@/lib/utils";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 
 export default function PlantStocksPage() {
   const { token, activePlantId, can } = useApp();
@@ -15,6 +16,7 @@ export default function PlantStocksPage() {
   const [transfer, setTransfer] = useState<any>(null);
   const [qty, setQty] = useState("1");
   const [note, setNote] = useState("");
+  const { busy, run } = useSubmitLock();
 
   const load = async () => {
     if (!token) return;
@@ -29,18 +31,20 @@ export default function PlantStocksPage() {
   const submitTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!transfer) return;
-    try {
-      await apiFetch("/api/plant-stocks/transfer", {
-        method: "POST",
-        token,
-        body: JSON.stringify({ plantId: transfer.plantId, recipeId: transfer.recipeId, qty: Number(qty), note }),
-      });
-      toast.success(`${qty} pcs berhasil dikirim ke Data Barang Keseluruhan`);
-      setTransfer(null);
-      load();
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+    await run(async () => {
+      try {
+        await apiFetch("/api/plant-stocks/transfer", {
+          method: "POST",
+          token,
+          body: JSON.stringify({ plantId: transfer.plantId, recipeId: transfer.recipeId, qty: Number(qty), note }),
+        });
+        toast.success(`${qty} pcs berhasil dikirim ke Data Barang Keseluruhan`);
+        setTransfer(null);
+        load();
+      } catch (e: any) {
+        toast.error(e.message);
+      }
+    });
   };
 
   return (
@@ -126,8 +130,8 @@ export default function PlantStocksPage() {
               <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Setor batch siap jual..." />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setTransfer(null)}>Batal</Button>
-              <Button type="submit">Kirim Stok</Button>
+              <Button type="button" variant="outline" onClick={() => setTransfer(null)} disabled={busy}>Batal</Button>
+              <Button type="submit" disabled={busy}>{busy ? "Mengirim..." : "Kirim Stok"}</Button>
             </div>
           </form>
         )}
