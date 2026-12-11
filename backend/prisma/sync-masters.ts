@@ -57,7 +57,30 @@ async function main() {
     create: { name: "All Size", sortOrder: 7, noPrefix: true },
   });
 
-  console.log("Sinkronisasi menu, metode pembayaran, bank, dan ukuran All Size selesai tanpa menghapus data lama!");
+  // Jadikan Produksi memiliki sub-menu: Produksi Barang & Pembayaran Ongkos Jahit
+  const prodGrp = await prisma.menu.upsert({
+    where: { slug: "productions-group" },
+    update: { label: "Produksi", path: null, icon: "Factory", sortOrder: 5 },
+    create: { slug: "productions-group", label: "Produksi", path: null, icon: "Factory", sortOrder: 5 },
+  });
+  await prisma.menu.updateMany({
+    where: { slug: "productions" },
+    data: { parentId: prodGrp.id, sortOrder: 1 },
+  });
+  await prisma.menu.upsert({
+    where: { slug: "production-payments" },
+    update: { parentId: prodGrp.id, sortOrder: 2 },
+    create: {
+      slug: "production-payments",
+      label: "Pembayaran Ongkos Jahit",
+      path: "/productions/payments",
+      icon: "Wallet",
+      parentId: prodGrp.id,
+      sortOrder: 2,
+    },
+  });
+
+  console.log("Sinkronisasi menu, metode pembayaran, bank, All Size, dan sub-menu Pembayaran Ongkos Jahit selesai!");
 }
 
 main()

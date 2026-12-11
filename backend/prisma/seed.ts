@@ -44,7 +44,9 @@ async function main() {
 
   const mMasterRec = await prisma.menu.create({ data: { slug: "master-recipes", label: "Resep Master", path: "/recipes/master", icon: "BookOpen", sortOrder: 3 } });
   const mProdRec = await prisma.menu.create({ data: { slug: "product-recipes", label: "Resep Barang Produksi", path: "/recipes/products", icon: "Scissors", sortOrder: 4 } });
-  const mProductions = await prisma.menu.create({ data: { slug: "productions", label: "Produksi Barang", path: "/productions", icon: "Factory", sortOrder: 5 } });
+  const mProdGrp = await prisma.menu.create({ data: { slug: "productions-group", label: "Produksi", path: null, icon: "Factory", sortOrder: 5 } });
+  const mProductions = await prisma.menu.create({ data: { slug: "productions", label: "Produksi Barang", path: "/productions", icon: "Factory", parentId: mProdGrp.id, sortOrder: 1 } });
+  const mProdPayments = await prisma.menu.create({ data: { slug: "production-payments", label: "Pembayaran Ongkos Jahit", path: "/productions/payments", icon: "Wallet", parentId: mProdGrp.id, sortOrder: 2 } });
   const mPlantStocks = await prisma.menu.create({ data: { slug: "plant-stocks", label: "Data Barang Produksi", path: "/stocks/plant", icon: "PackageCheck", sortOrder: 6 } });
   const mOverallStocks = await prisma.menu.create({ data: { slug: "overall-stocks", label: "Data Barang Keseluruhan", path: "/stocks/overall", icon: "Boxes", sortOrder: 7 } });
   const mBranch = await prisma.menu.create({ data: { slug: "branch-shipments", label: "Kirim ke Branch", path: "/stocks/branch", icon: "Send", sortOrder: 8 } });
@@ -58,7 +60,7 @@ async function main() {
   const mAudits = await prisma.menu.create({ data: { slug: "audit-logs", label: "Audit Log", path: "/admin/audit-logs", icon: "History", parentId: mAdminGrp.id, sortOrder: 5 } });
   const mSettings = await prisma.menu.create({ data: { slug: "settings", label: "Pengaturan Aplikasi", path: "/admin/settings", icon: "Sliders", parentId: mAdminGrp.id, sortOrder: 6 } });
 
-  const allLeafMenus = [mDash, mUnits, mSuppliers, mMaterials, mLosses, mPurchases, mCategories, mTypes, mColors, mSizes, mPayMethods, mBanks, mMasterRec, mProdRec, mProductions, mPlantStocks, mOverallStocks, mBranch, mFinance, mUsers, mRoles, mMenus, mPlants, mAudits, mSettings];
+  const allLeafMenus = [mDash, mUnits, mSuppliers, mMaterials, mLosses, mPurchases, mCategories, mTypes, mColors, mSizes, mPayMethods, mBanks, mMasterRec, mProdRec, mProductions, mProdPayments, mPlantStocks, mOverallStocks, mBranch, mFinance, mUsers, mRoles, mMenus, mPlants, mAudits, mSettings];
 
   // 4. Roles
   const rSuper = await prisma.role.create({ data: { name: "Super Admin", description: "Akses penuh seluruh plant dan modul", isSuperAdmin: true } });

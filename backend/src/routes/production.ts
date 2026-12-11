@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { asyncHandler, D, HttpError, idParams, nextDailyNo, optStr, prisma, round2, round4, Tx, validate, withRetry } from "../lib/core";
+import { asyncHandler, D, emptyToUndef, HttpError, idParams, nextDailyNo, optStr, prisma, round2, round4, Tx, validate, withRetry } from "../lib/core";
 import { assertPlantAccess, can, readPlantIds, writePlantId } from "../middleware/auth";
+import { acceptForm, fileOf, removeImage, saveImage } from "../middleware/upload";
 import { convertMaterialQty, loadConversionGraph } from "../lib/units";
 import { lockMaterials } from "./inventory";
 
@@ -297,6 +298,171 @@ router.delete(
     }
     await prisma.production.delete({ where: { id } });
     res.locals.audit = { entity: "production", entityId: id, summary: `Menghapus WO Produksi ${prod.code}` };
+    res.json({ data: { id } });
+  })
+);
+
+// ───────── PEMBAYARAN ONGKOS JAHIT KONVEKSI ─────────
+const paymentSchema = z.object({
+  productionId: z.coerce.number().int().positive(),
+  date: z.coerce.date(),
+  amount: z.coerce.number().positive("nominal harus lebih dari 0"),
+  paymentMethod: z.preprocess(emptyToUndef, z.string().trim().max(100).optional()),
+  paymentMethodId: z.preprocess(emptyToUndef, z.coerce.number().int().positive().optional()),
+  bankId: z.preprocess(emptyToUndef, z.coerce.number().int().positive().optional()),
+  notes: optStr,
+});
+
+router.get(
+  "/production-payments",
+  can(["production-payments", "productions"], "view"),
+  asyncHandler(async (req, res) => {
+    const plantIds = readPlantIds(req);
+    const { productionId, search } = req.query as Record<string, string>;
+
+    const prodWhere: Prisma.ProductionWhereInput = { plantId: { in: plantIds } };
+    if (search) {
+      prodWhere.OR = [{ code: { contains: search } }, { recipe: { name: { contains: search } } }];
+    }
+
+    const [productions, payments] = await Promise.all([
+      prisma.production.findMany({
+        where: prodWhere,
+        include: {
+          plant: { select: { id: true, code: true, name: true } },
+          recipe: { select: { id: true, sku: true, name: true } },
+          payments: { select: { id: true, amount: true } },
+        },
+        orderBy: { id: "desc" },
+        take: 300,
+      }),
+      prisma.productionPayment.findMany({
+        where: {
+          plantId: { in: plantIds },
+          ...(productionId ? { productionId: Number(productionId) } : {}),
+        },
+        include: {
+          plant: { select: { id: true, code: true, name: true } },
+          production: { select: { id: true, code: true, recipe: { select: { name: true, sku: true } } } },
+          method: true,
+          bank: true,
+        },
+        orderBy: { id: "desc" },
+        take: 500,
+      }),
+    ]);
+
+    const workOrders = productions.map((p) => {
+      const billableQty = p.status === "SELESAI" ? p.qtyProduced : p.qty;
+      const totalFee = round2(D(billableQty).mul(p.laborCostPerUnit));
+      const totalPaid = round2(p.payments.reduce((acc, py) => acc.add(py.amount), D(0)));
+      const remaining = round2(totalFee.sub(totalPaid));
+      const paymentStatus = totalFee.lte(0)
+        ? "LUNAS"
+        : totalPaid.gte(totalFee)
+          ? "LUNAS"
+          : totalPaid.gt(0)
+            ? "SEBAGIAN"
+            : "BELUM_BAYAR";
+      return {
+        id: p.id,
+        code: p.code,
+        plantId: p.plantId,
+        plant: p.plant,
+        recipe: p.recipe,
+        qty: p.qty,
+        qtyProduced: p.qtyProduced,
+        status: p.status,
+        laborCostPerUnit: p.laborCostPerUnit,
+        totalFee: totalFee.toString(),
+        totalPaid: totalPaid.toString(),
+        remaining: (remaining.lt(0) ? D(0) : remaining).toString(),
+        paymentStatus,
+      };
+    });
+
+    res.json({ data: { workOrders, payments } });
+  })
+);
+
+router.post(
+  "/production-payments",
+  can(["production-payments", "productions"], "create"),
+  ...acceptForm,
+  validate({ body: paymentSchema }),
+  asyncHandler(async (req, res) => {
+    const b = req.body;
+    const f = fileOf(req, "proof");
+    const proof = f ? await saveImage(f, "payments") : null;
+
+    const row = await withRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const prod = await tx.production.findUnique({ where: { id: b.productionId }, include: { plant: true } });
+        if (!prod) throw new HttpError(404, "Work Order produksi tidak ditemukan");
+        assertPlantAccess(req, prod.plantId);
+
+        let paymentMethod = b.paymentMethod || "Transfer Bank";
+        let paymentMethodId: number | null = null;
+        let bankId: number | null = null;
+        if (b.paymentMethodId) {
+          const pm = await tx.paymentMethod.findUnique({ where: { id: b.paymentMethodId } });
+          if (!pm) throw new HttpError(400, "Metode pembayaran tidak ditemukan");
+          paymentMethodId = pm.id;
+          if (pm.type === "BANK") {
+            if (!b.bankId) throw new HttpError(400, "Pilih bank terlebih dahulu untuk metode pembayaran Bank");
+            const bank = await tx.bank.findUnique({ where: { id: b.bankId } });
+            if (!bank) throw new HttpError(400, "Data bank tidak ditemukan");
+            bankId = bank.id;
+            paymentMethod = `${pm.name} — ${bank.code}`;
+          } else {
+            paymentMethod = pm.name;
+          }
+        }
+
+        const code = await nextDailyNo(tx, "BYR", async (s) => (await tx.productionPayment.findFirst({ where: { code: { startsWith: s } }, orderBy: { code: "desc" } }))?.code);
+        return tx.productionPayment.create({
+          data: {
+            code,
+            productionId: prod.id,
+            plantId: prod.plantId,
+            date: b.date,
+            amount: round2(D(b.amount)),
+            paymentMethod,
+            paymentMethodId,
+            bankId,
+            proof,
+            notes: b.notes,
+            createdByName: req.user!.name,
+          },
+          include: {
+            plant: { select: { id: true, code: true, name: true } },
+            production: { select: { id: true, code: true, recipe: { select: { name: true, sku: true } } } },
+          },
+        });
+      })
+    );
+
+    res.locals.audit = {
+      entity: "production-payment",
+      entityId: row.id,
+      summary: `Mencatat pembayaran ongkos jahit ${row.code} untuk ${row.production.code} sebesar Rp ${row.amount}`,
+    };
+    res.status(201).json({ data: row });
+  })
+);
+
+router.delete(
+  "/production-payments/:id",
+  can(["production-payments", "productions"], "delete"),
+  validate({ params: idParams }),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const old = await prisma.productionPayment.findUnique({ where: { id } });
+    if (!old) throw new HttpError(404, "Data pembayaran tidak ditemukan");
+    assertPlantAccess(req, old.plantId);
+    await prisma.productionPayment.delete({ where: { id } });
+    await removeImage(old.proof);
+    res.locals.audit = { entity: "production-payment", entityId: id, summary: `Menghapus pembayaran ongkos jahit ${old.code}` };
     res.json({ data: { id } });
   })
 );

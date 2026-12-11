@@ -71,6 +71,7 @@ model Plant {
   losses        MaterialLoss[]
   movements     StockMovement[]
   shipments     BranchShipment[]
+  prodPayments  ProductionPayment[]
 }
 
 model Role {
@@ -271,7 +272,8 @@ model PaymentMethod {
   isActive  Boolean     @default(true)
   createdAt DateTime    @default(now())
 
-  purchases Purchase[]
+  purchases    Purchase[]
+  prodPayments ProductionPayment[]
 }
 
 model Bank {
@@ -283,7 +285,8 @@ model Bank {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
 
-  purchases Purchase[]
+  purchases    Purchase[]
+  prodPayments ProductionPayment[]
 }
 
 // ───────────── BAHAN BAKU ─────────────
@@ -476,10 +479,36 @@ model Production {
 
   plant  Plant         @relation(fields: [plantId], references: [id])
   recipe ProductRecipe @relation(fields: [recipeId], references: [id])
-  usages ProductionMaterialUsage[]
-  losses MaterialLoss[]
+  usages   ProductionMaterialUsage[]
+  losses   MaterialLoss[]
+  payments ProductionPayment[]
 
   @@index([plantId, status])
+}
+
+model ProductionPayment {
+  id              Int      @id @default(autoincrement())
+  code            String   @unique @db.VarChar(40)
+  productionId    Int
+  plantId         Int
+  date            DateTime @db.Date
+  amount          Decimal  @db.Decimal(18, 2)
+  paymentMethod   String   @db.VarChar(100)
+  paymentMethodId Int?
+  bankId          Int?
+  proof           String?  @db.VarChar(255)
+  notes           String?  @db.Text
+  createdByName   String?  @db.VarChar(120)
+  createdAt       DateTime @default(now())
+
+  production Production     @relation(fields: [productionId], references: [id], onDelete: Cascade)
+  plant      Plant          @relation(fields: [plantId], references: [id])
+  method     PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  bank       Bank?          @relation(fields: [bankId], references: [id], onDelete: SetNull)
+
+  @@index([productionId])
+  @@index([plantId])
+  @@index([date])
 }
 
 model ProductionMaterialUsage {
