@@ -2,7 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { asyncHandler, D, emptyToUndef, HttpError, idParams, nextDailyNo, optStr, prisma, round2, round4, Tx, validate, withRetry } from "../lib/core";
-import { assertPlantAccess, can, readPlantIds, writePlantId } from "../middleware/auth";
+import { can, readPlantIds, writePlantId } from "../middleware/auth";
 import { acceptForm, fileOf, removeImage, saveImage } from "../middleware/upload";
 import { convertMaterialQty, loadConversionGraph } from "../lib/units";
 

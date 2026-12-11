@@ -80,6 +80,22 @@ async function main() {
     },
   });
 
+  const topLevelMenuOrder = [
+    ["dashboard", 1],
+    ["master-data", 2],
+    ["master-recipes", 3],
+    ["product-recipes", 4],
+    ["productions-group", 5],
+    ["plant-stocks", 6],
+    ["overall-stocks", 7],
+    ["branch-shipments", 8],
+    ["finance", 9],
+    ["app-management", 10],
+  ] as const;
+  for (const [slug, sortOrder] of topLevelMenuOrder) {
+    await prisma.menu.updateMany({ where: { slug }, data: { sortOrder } });
+  }
+
   console.log("Sinkronisasi menu, metode pembayaran, bank, All Size, dan sub-menu Pembayaran Ongkos Jahit selesai!");
 }
 
